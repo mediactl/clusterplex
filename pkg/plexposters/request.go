@@ -54,8 +54,12 @@ type Request struct {
 	TokenIn string
 	// Width and Height are the pixels asked for, 0 when not a number.
 	Width, Height int
-	// MinSize and Upscale are those parameters as sent.
-	MinSize, Upscale string
+	// MinSize, Upscale and Format are those parameters as sent.
+	MinSize, Upscale, Format string
+	// Understood is a request whose every parameter is one a server knows
+	// the meaning of: width, height, minSize, upscale, format, url, and
+	// what a client says of itself (X-Plex-*).
+	Understood bool
 	// Item is the row whose poster is asked for (Target is TargetPoster).
 	Item int64
 	// Target is what the image asked for is.
@@ -76,6 +80,7 @@ func Parse(req *http.Request) (Request, bool) {
 		Product: firstOf(req.Header.Get("X-Plex-Product"), q.Get("X-Plex-Product")),
 		MinSize: q.Get("minSize"),
 		Upscale: q.Get("upscale"),
+		Format:  cut(q.Get("format")),
 		TLS:     req.TLS != nil,
 	}
 	r.Width, _ = strconv.Atoi(q.Get("width"))
@@ -92,13 +97,25 @@ func Parse(req *http.Request) (Request, bool) {
 	case q.Get("X-Plex-Token") != "":
 		r.TokenIn = "query"
 	}
+	r.Understood = true
 	for name := range q {
 		r.Params = append(r.Params, name)
+		if !understood[name] && !strings.HasPrefix(name, "X-Plex-") {
+			r.Understood = false
+		}
 	}
 	slices.Sort(r.Params)
 	r.Target, r.Item = target(q.Get("url"))
 	return r, true
 }
+
+// understood are the photo transcoder's parameters a server knows the
+// meaning of.
+var understood = map[string]bool{"width": true, "height": true, "minSize": true, "upscale": true, "format": true, "url": true}
+
+// Cover reports whether the image is to cover the box asked for
+// (minSize=1), where any other value fits the image inside it.
+func (r Request) Cover() bool { return r.MinSize == "1" }
 
 // target says what the image at raw, a transcode request's url, is, and
 // the row when it is an item's poster.
