@@ -21,6 +21,11 @@ const (
 	maxTwinBody = 4 << 20
 	// twinTimeout bounds fetching and scaling one twin, whoever waits.
 	twinTimeout = 10 * time.Second
+	// twinsAtOnce is how many twins are fetched and scaled at a time. A
+	// phone's grid asks for seventy at once; each costs tens of
+	// milliseconds of one core and a few MiB while it is made, and the
+	// manager shares its pod with Plex.
+	twinsAtOnce = 4
 )
 
 // Twins fetches compact posters from clustarr's UI and keeps the scaled
@@ -31,6 +36,9 @@ type Twins struct {
 	HTTP *http.Client
 	// MaxBytes bounds the answers kept; 0 is 64 MiB.
 	MaxBytes int
+
+	once sync.Once
+	slot chan struct{} // twinsAtOnce of them
 
 	mu     sync.Mutex
 	kept   map[twinKey]*list.Element // of *twinEntry, front the latest used
@@ -92,9 +100,12 @@ func (t *Twins) Answer(ctx context.Context, path string, boxW, boxH int, cover b
 
 // make fetches and scales one answer, keeps it, and wakes who waits.
 func (t *Twins) make(key twinKey, call *twinCall) {
+	t.once.Do(func() { t.slot = make(chan struct{}, twinsAtOnce) })
+	t.slot <- struct{}{}
 	ctx, cancel := context.WithTimeout(context.Background(), twinTimeout)
-	defer cancel()
 	call.body, call.ok = t.fetch(ctx, key)
+	cancel()
+	<-t.slot
 	t.mu.Lock()
 	delete(t.flight, key)
 	if call.ok {

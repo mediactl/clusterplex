@@ -10,6 +10,7 @@ import (
 // Metrics counts the poster requests the proxy saw.
 type Metrics struct {
 	requests *prometheus.CounterVec
+	answers  *prometheus.CounterVec
 }
 
 // NewMetrics builds the counter and registers it with reg (nil registers
@@ -19,10 +20,21 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		Name: "clusterplex_poster_requests_total",
 		Help: "Requests to Plex's photo transcoder the proxy saw, by the client's platform, the width asked for (the bucket's upper bound, in pixels) and what the request would have met",
 	}, []string{"platform", "width", "request"})}
+	m.answers = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "clusterplex_poster_answers_total",
+		Help: "Requests to Plex's photo transcoder by what the proxy did with them in serve mode: served is a compact poster answered here, any other result is why the request was left to Plex",
+	}, []string{"result"})
 	if reg != nil {
-		reg.MustRegister(m.requests)
+		reg.MustRegister(m.requests, m.answers)
 	}
 	return m
+}
+
+func (m *Metrics) answered(result string) {
+	if m == nil {
+		return
+	}
+	m.answers.WithLabelValues(result).Inc()
 }
 
 func (m *Metrics) count(r Request, request string) {
