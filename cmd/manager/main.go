@@ -317,7 +317,7 @@ func run() int {
 		Logger:    logging.SubsystemLogger(logger, "net.egress"),
 	}
 
-	divert := diverters(scanDiverter(cfg.ScanRoute), onNowDiverter(&cfg, plexNet.PlexAddrPort().String()), m.postersDiverter(ctx))
+	divert := diverters(scanDiverter(cfg.ScanRoute), onNowDiverter(&cfg, plexNet.PlexAddrPort().String()), m.postersDiverter(ctx, plexNet.PlexAddrPort().String()))
 	m.sup = &Supervisor{
 		Binary:    cfg.PMSBinary,
 		Subreaper: cfg.SubreaperBinary,

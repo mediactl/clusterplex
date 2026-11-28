@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -266,4 +267,25 @@ func TestAPhotoTranscodeRequestIsOfferedAndForwardedWhenDeclined(t *testing.T) {
 	_, body = roundTrip(t, addr, "GET /photo/:/transcodes HTTP/1.1\r\nHost: plex\r\n\r\n")
 	require.Equal(t, "upstream GET /photo/:/transcodes", body)
 	require.Len(t, seen, 1, "only the transcoder's own path is offered")
+}
+
+// An image a divert answers a photo transcode request with (pkg/plexposters'
+// compact poster) reaches the client whole, with the headers the divert
+// gave it, and never reaches Plex.
+func TestAClaimedPhotoTranscodeRequestIsAnsweredWithTheDivertsImage(t *testing.T) {
+	image := bytes.Repeat([]byte{0xFF, 0xD8, 0x00, 0x7F}, 20_000)
+	addr := startDiverting(t, func(_ context.Context, r *http.Request) (*http.Response, bool) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"image/jpeg"}, "Cache-Control": {"max-age=259200"}},
+			Body:       io.NopCloser(bytes.NewReader(image)),
+		}, true
+	})
+	resp, body := roundTrip(t, addr, "GET /photo/:/transcode?width=360&height=360&minSize=1&format=jpeg&url=%2Flibrary%2Fmetadata%2F7%2Fthumb%2F5 HTTP/1.1\r\nHost: plex\r\nX-Plex-Token: t\r\n\r\n")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "image/jpeg", resp.Header.Get("Content-Type"))
+	require.Equal(t, "max-age=259200", resp.Header.Get("Cache-Control"))
+	require.Equal(t, "1.0", resp.Header.Get("X-Plex-Protocol"))
+	require.EqualValues(t, len(image), resp.ContentLength)
+	require.Equal(t, string(image), body)
 }

@@ -67,40 +67,80 @@ func loadCompactPosters(v *viper.Viper) (CompactPostersConfig, error) {
 	return cp, nil
 }
 
-// thumbQuery is a row's poster as Plex holds it.
-const thumbQuery = `SELECT COALESCE(user_thumb_url, '') FROM metadata_items WHERE id = $1`
+// rowQuery is a row's poster as Plex holds it, and its library.
+const rowQuery = `SELECT COALESCE(user_thumb_url, ''), COALESCE(library_section_id, 0) FROM metadata_items WHERE id = $1`
 
-// postersDiverter is the proxy's Divert watching the posters clients ask
-// for; none when plex.compactPosters.mode is off. It claims no request. Its
-// two loops, reading the rows asked about and following clustarr's pairing
-// list, run until ctx ends.
-func (m *Manager) postersDiverter(ctx context.Context) proxy.Divert {
+var errNoPool = errors.New("the manager has no database pool")
+
+// posterRow is a row's user_thumb_url and library section; an empty thumb
+// when the row is not there.
+func (m *Manager) posterRow(ctx context.Context, id int64) (thumb string, section int64, err error) {
+	if m.pool == nil {
+		return "", 0, errNoPool
+	}
+	err = m.pool.QueryRow(ctx, rowQuery, id).Scan(&thumb, &section)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", 0, nil
+	}
+	return thumb, section, err
+}
+
+// postersDiverter is the proxy's Divert for the posters clients ask for;
+// none when plex.compactPosters.mode is off. plexAddr is Plex, host:port.
+func (m *Manager) postersDiverter(ctx context.Context, plexAddr string) proxy.Divert {
+	return m.postersDiverterWith(ctx, plexAddr, prometheus.DefaultRegisterer)
+}
+
+// postersDiverterWith is postersDiverter with its metrics registered in
+// reg. In observe it claims no request; in serve a small poster request is
+// answered with clustarr's compact rendition (pkg/plexposters.Server) and
+// any other is left to Plex. Its loops, reading the rows asked about and
+// following clustarr's pairing list, run until ctx ends.
+func (m *Manager) postersDiverterWith(ctx context.Context, plexAddr string, reg prometheus.Registerer) proxy.Divert {
 	cp := m.Config.CompactPosters
 	if !cp.Observes() {
 		return nil
 	}
 	log := logging.SubsystemLogger(m.Logger, "posters")
-	if cp.Mode == compactPostersServe {
-		log.Warn("plex.compactPosters.mode is serve, which is not built: poster requests are observed and all go to Plex")
-	}
+	metrics := plexposters.NewMetrics(reg)
 	o := &plexposters.Observer{
 		Thumb: func(ctx context.Context, id int64) (string, error) {
-			var thumb string
-			err := m.pool.QueryRow(ctx, thumbQuery, id).Scan(&thumb)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return "", nil
-			}
+			thumb, _, err := m.posterRow(ctx, id)
 			return thumb, err
 		},
-		Metrics: plexposters.NewMetrics(prometheus.DefaultRegisterer),
+		Metrics: metrics,
 		Logger:  log,
 	}
-	if ui := m.Config.Clustarr.UIURL; ui != "" {
-		pairs := &plexposters.Pairs{URL: ui, Logger: log}
+	ui := m.Config.Clustarr.UIURL
+	var pairs *plexposters.Pairs
+	if ui != "" {
+		pairs = &plexposters.Pairs{URL: ui, Logger: log}
 		o.Paired = pairs.Has
 		go func() { _ = pairs.Run(ctx) }()
 	}
 	go func() { _ = o.Run(ctx) }()
-	log.Info("poster requests are observed", "mode", cp.Mode)
-	return o.Divert
+	if cp.Mode != compactPostersServe {
+		log.Info("poster requests are observed", "mode", cp.Mode)
+		return o.Divert
+	}
+	if pairs == nil {
+		log.Warn("plex.compactPosters.mode is serve and plex.clustarr.uiURL is not set: there is no compact poster to serve, and poster requests are observed")
+		return o.Divert
+	}
+	s := &plexposters.Server{
+		Observer: o,
+		Rules:    cp.Rules,
+		Row:      m.posterRow,
+		Pairs:    pairs,
+		Access:   &plexposters.Access{Target: plexAddr},
+		Twins:    &plexposters.Twins{URL: ui},
+		Metrics:  metrics,
+		Logger:   log,
+	}
+	widths := make([]int, len(cp.Rules))
+	for i, rule := range cp.Rules {
+		widths[i] = rule.MaxWidth
+	}
+	log.Info("small poster requests are answered with clustarr's compact posters", "mode", cp.Mode, "max_widths", widths)
+	return s.Divert
 }

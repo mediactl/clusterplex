@@ -792,12 +792,14 @@ and title image larger, for a client that shows the poster small (clustarr's
 design of 2026-11-27). A client asks Plex's photo transcoder for a poster at
 a size (`GET /photo/:/transcode?width=..&height=..&url=/library/metadata/<id>/thumb/<ts>`),
 and the manager's proxy, which is on that request's way, is where a small
-one is to be answered. The first step only watches:
+one is answered:
 
 ```yaml
 plex:
   compactPosters:
-    mode: observe     # off (default) | observe | serve (not built: observes)
+    mode: observe     # off (default) | observe | serve
+    rules:
+      - maxWidth: 450 # a request is small when its box is no wider, in pixels
 ```
 
 In `observe` every request goes on to Plex exactly as before. The proxy
@@ -825,6 +827,39 @@ TLS, and the names of the query's parameters. Never a token, a title or an
 item's key. The setting is read at the manager's start. Only requests the
 proxy reads are seen: plain HTTP, and TLS the proxy ends with Plex's own
 certificate.
+
+In `serve` a request is answered by the proxy when all of this holds, and
+left to Plex otherwise (declining is always safe):
+
+1. it asks for an item's poster (`/library/metadata/<id>/thumb/<ts>`), as a
+   JPEG or with no `format`, with only the parameters `width`, `height`,
+   `minSize`, `upscale`, `format`, `url` and `X-Plex-*`;
+2. its box is no wider than a rule's `maxWidth`. A rule is a size and
+   nothing else: an image request names no platform (Plex for iOS sends a
+   User-Agent and its token; it asks for every poster in a 360 x 360 box);
+3. the row shows a poster Plex downloaded, and clustarr's pairing list
+   (`<plex.clustarr.uiURL>/plex/compact-posters`, read once a minute) names
+   a compact twin for exactly that poster;
+4. Plex would show this client the item: Plex is asked for the item with
+   the client's own token, once per token and library for ten minutes (a
+   refusal is kept one minute);
+5. the twin can be fetched from clustarr's `/art` and scaled within 5 s.
+   Four are made at a time; the scaled answers are kept, 64 MiB of them.
+
+The answer is the compact poster scaled as Plex scales the regular one
+(`minSize=1` covers the box, anything else fits inside it, never larger
+than the poster), with Plex's own headers: `200`, `image/jpeg`,
+`Cache-Control: max-age=259200`, no validator. A client therefore keeps a
+poster it already has for up to three days: switching `serve` on changes
+what a client shows as its cache turns over, or at once when its image
+cache is cleared.
+
+`clusterplex_poster_answers_total{result}` counts what `serve` did:
+`served`, or why the request was left to Plex: `not-poster`, `params`,
+`format`, `size`, `large`, `row` (the row shows a picked or uploaded
+poster, or is not there), `unpaired` (no compact twin), `no-token`,
+`denied`, `bytes` (clustarr did not give the twin), `time`. `serve` needs
+`plex.clustarr.uiURL` and at least one rule; without the URL it observes.
 
 ## Live TV: clustarr's IPTVProviders as DVRs
 
