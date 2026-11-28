@@ -3,6 +3,7 @@ package plexposters
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,7 +20,7 @@ const (
 	answerNotPoster = "not-poster" // the image is not an item's poster
 	answerParams    = "params"     // a parameter the server does not know
 	answerFormat    = "format"     // a format other than JPEG
-	answerSize      = "size"       // no box, or an upscale the server does not know
+	answerSize      = "size"       // no box, or a minSize or upscale the server does not know
 	answerLarge     = "large"      // not small by any rule
 	answerRow       = "row"        // the row is not showing a poster Plex downloaded
 	answerUnpaired  = "unpaired"   // that poster has no compact twin
@@ -27,6 +28,7 @@ const (
 	answerDenied    = "denied"     // Plex would not show this client the item
 	answerBytes     = "bytes"      // the twin could not be had
 	answerTime      = "time"       // the budget ran out
+	answerPanic     = "panic"      // the server itself failed; logged
 )
 
 // defaultBudget is how long a request may wait for its compact poster. It
@@ -75,7 +77,7 @@ func (s *Server) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	if !ok {
 		return nil, false
 	}
-	body, answer := s.answer(ctx, req, r)
+	body, answer := s.guarded(ctx, req, r)
 	s.Metrics.answered(answer)
 	if answer != answerServed {
 		return nil, false
@@ -98,6 +100,20 @@ func (s *Server) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	}, true
 }
 
+// guarded is answer with a panic turned into a request left to Plex: the
+// proxy recovers nothing, and the manager's death is Plex's.
+func (s *Server) guarded(ctx context.Context, req *http.Request, r Request) (body []byte, answer string) {
+	defer func() {
+		if p := recover(); p != nil {
+			body, answer = nil, answerPanic
+			if s.Logger != nil {
+				s.Logger.Error("compact posters: answering a poster request panicked; the request is left to Plex", "panic", fmt.Sprint(p))
+			}
+		}
+	}()
+	return s.answer(ctx, req, r)
+}
+
 // answer is the compact poster for r, or why there is none.
 func (s *Server) answer(ctx context.Context, req *http.Request, r Request) ([]byte, string) {
 	switch {
@@ -107,7 +123,7 @@ func (s *Server) answer(ctx context.Context, req *http.Request, r Request) ([]by
 		return nil, answerParams
 	case r.Format != "" && r.Format != "jpeg":
 		return nil, answerFormat
-	case r.Width <= 0 || r.Height <= 0 || (r.Upscale != "" && r.Upscale != "0" && r.Upscale != "1"):
+	case r.Width <= 0 || r.Height <= 0 || !oneOf(r.Upscale, "", "0", "1") || !oneOf(r.MinSize, "", "0", "1"):
 		return nil, answerSize
 	case !Small(r, s.Rules):
 		return nil, answerLarge
@@ -150,4 +166,13 @@ func (s *Server) answer(ctx context.Context, req *http.Request, r Request) ([]by
 		return nil, out(answerBytes)
 	}
 	return body, answerServed
+}
+
+func oneOf(s string, values ...string) bool {
+	for _, v := range values {
+		if s == v {
+			return true
+		}
+	}
+	return false
 }

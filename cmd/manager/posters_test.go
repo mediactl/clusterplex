@@ -64,8 +64,12 @@ func TestCompactPostersRules(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []plexposters.Rule{{MaxWidth: 450}}, cp.Rules)
 
-	_, err = load(map[string]any{"mode": "serve"})
-	require.ErrorContains(t, err, "plex.compactPosters.rules")
+	// serve with no rule loads: a hand-edited ConfigMap that forgot its
+	// rules must not stop the manager, and so Plex, from starting. The
+	// diverter then observes (TestPostersDiverterByMode).
+	cp, err = load(map[string]any{"mode": "serve"})
+	require.NoError(t, err)
+	assert.Empty(t, cp.Rules)
 
 	for _, w := range []any{0, -1} {
 		_, err = load(map[string]any{"mode": "serve", "rules": rule(w)})
@@ -99,6 +103,7 @@ func TestPostersDiverterByMode(t *testing.T) {
 		{"observe without clustarr's UI", CompactPostersConfig{Mode: compactPostersObserve}, "", true},
 		{"serve", CompactPostersConfig{Mode: compactPostersServe, Rules: rules}, lists.URL, true},
 		{"serve without clustarr's UI observes", CompactPostersConfig{Mode: compactPostersServe, Rules: rules}, "", true},
+		{"serve without a rule observes", CompactPostersConfig{Mode: compactPostersServe}, lists.URL, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &Manager{Logger: slog.New(slog.DiscardHandler)}

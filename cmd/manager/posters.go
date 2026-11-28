@@ -35,7 +35,8 @@ type CompactPostersConfig struct {
 	// per distinct kind of request) or "serve" (a small poster request is
 	// answered with clustarr's compact rendition).
 	Mode string `mapstructure:"mode"`
-	// Rules say which requests are small. "serve" needs at least one.
+	// Rules say which requests are small. "serve" with none observes: a
+	// manager that refuses to start is a Plex that does not.
 	Rules []plexposters.Rule `mapstructure:"rules"`
 }
 
@@ -60,9 +61,6 @@ func loadCompactPosters(v *viper.Viper) (CompactPostersConfig, error) {
 		if rule.MaxWidth <= 0 {
 			return cp, fmt.Errorf("%s.rules[%d].maxWidth: %d is not a width in pixels", compactPostersKey, i, rule.MaxWidth)
 		}
-	}
-	if cp.Mode == compactPostersServe && len(cp.Rules) == 0 {
-		return cp, fmt.Errorf("%s.rules: serve needs a rule to say which poster requests are small", compactPostersKey)
 	}
 	return cp, nil
 }
@@ -123,6 +121,10 @@ func (m *Manager) postersDiverterWith(ctx context.Context, plexAddr string, reg 
 		log.Info("poster requests are observed", "mode", cp.Mode)
 		return o.Divert
 	}
+	if len(cp.Rules) == 0 {
+		log.Warn("plex.compactPosters.mode is serve and plex.compactPosters.rules is empty: no poster request is small, and poster requests are observed")
+		return o.Divert
+	}
 	if pairs == nil {
 		log.Warn("plex.compactPosters.mode is serve and plex.clustarr.uiURL is not set: there is no compact poster to serve, and poster requests are observed")
 		return o.Divert
@@ -133,7 +135,7 @@ func (m *Manager) postersDiverterWith(ctx context.Context, plexAddr string, reg 
 		Row:      m.posterRow,
 		Pairs:    pairs,
 		Access:   &plexposters.Access{Target: plexAddr},
-		Twins:    &plexposters.Twins{URL: ui},
+		Twins:    &plexposters.Twins{URL: ui, Logger: log},
 		Metrics:  metrics,
 		Logger:   log,
 	}

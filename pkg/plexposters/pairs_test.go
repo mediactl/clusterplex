@@ -29,13 +29,17 @@ func TestPairsGiveTheTwinsPath(t *testing.T) {
 		abroad  = "https://c.example/art/movie/v/poster?v=abc"
 		regular = "https://c.example/art/movie/w/poster?v=abc"
 		rooted  = "https://c.example/art/movie/x/poster?v=abc"
+		escaped = "https://c.example/art/movie/y/poster?v=abc"
+		undated = "https://c.example/art/movie/z/poster?v=abc"
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"posters":[
 			{"url":"`+good+`","compact":"/art/movie/u/poster?size=compact&v=def"},
-			{"url":"`+abroad+`","compact":"https://evil.example/art/movie/v/poster?size=compact"},
+			{"url":"`+abroad+`","compact":"https://evil.example/art/movie/v/poster?size=compact&v=def"},
 			{"url":"`+regular+`","compact":"/art/movie/w/poster?v=def"},
-			{"url":"`+rooted+`","compact":"//evil.example/art/x?size=compact"}]}`)
+			{"url":"`+rooted+`","compact":"//evil.example/art/x?size=compact&v=def"},
+			{"url":"`+escaped+`","compact":"%2Fart%2F@evil.example/art/x?size=compact&v=def"},
+			{"url":"`+undated+`","compact":"/art/movie/z/poster?size=compact"}]}`)
 	}))
 	defer srv.Close()
 	p := &Pairs{URL: srv.URL, Logger: slog.New(slog.DiscardHandler)}
@@ -45,7 +49,10 @@ func TestPairsGiveTheTwinsPath(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "/art/movie/u/poster?size=compact&v=def", path)
 	assert.True(t, p.Has(nameOf(good)))
-	for _, url := range []string{abroad, regular, rooted, "https://c.example/unknown"} {
+	// escaped would parse as a path under /art, and joined to the UI's URL
+	// as a string names another host (http://ui/art/@evil.example/...);
+	// undated has no digest, so its scaled answer would outlive the twin.
+	for _, url := range []string{abroad, regular, rooted, escaped, undated, "https://c.example/unknown"} {
 		_, ok := p.Compact(nameOf(url))
 		assert.False(t, ok, url)
 		assert.False(t, p.Has(nameOf(url)), url)

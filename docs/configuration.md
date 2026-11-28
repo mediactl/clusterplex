@@ -858,8 +858,11 @@ cache is cleared.
 `served`, or why the request was left to Plex: `not-poster`, `params`,
 `format`, `size`, `large`, `row` (the row shows a picked or uploaded
 poster, or is not there), `unpaired` (no compact twin), `no-token`,
-`denied`, `bytes` (clustarr did not give the twin), `time`. `serve` needs
-`plex.clustarr.uiURL` and at least one rule; without the URL it observes.
+`denied`, `bytes` (clustarr did not give the twin, or the box asks more
+than the twin has), `time`, `panic` (the server failed; logged). `serve`
+needs `plex.clustarr.uiURL` and at least one rule; without either it
+observes and says so at start. After three failures in a row clustarr is
+taken to be down and requests are left to Plex at once for 30 s.
 
 ## Live TV: clustarr's IPTVProviders as DVRs
 

@@ -147,29 +147,50 @@ func TestTheServerDeclines(t *testing.T) {
 			return posterRequest("/photo/:/transcode?width=360&minSize=1&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F5", "owner")
 		}, nil, answerSize},
 		{"an upscale the server does not know", func() *http.Request { return gridRequest(1, "&upscale=2", "owner") }, nil, answerSize},
+		{"a minSize the server does not know", func() *http.Request {
+			return posterRequest("/photo/:/transcode?width=360&height=360&minSize=2&format=jpeg&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F5", "owner")
+		}, nil, answerSize},
+		// A panic on the way to an answer is a request left to Plex, never
+		// the manager's death, which is Plex's.
+		{
+			"reading the row panics", func() *http.Request { return gridRequest(1, "", "owner") },
+			func(g *rig) {
+				g.server.Row = func(context.Context, int64) (string, int64, error) { panic("boom") }
+			}, answerPanic,
+		},
 		{"a large poster", func() *http.Request {
 			return posterRequest("/photo/:/transcode?width=600&height=900&minSize=1&url=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F5", "owner")
 		}, nil, answerLarge},
-		{"the row is on a poster the user picked", func() *http.Request { return gridRequest(1, "", "owner") },
-			func(g *rig) { g.thumbs[1] = "upload://posters/abc" }, answerRow},
+		{
+			"the row is on a poster the user picked", func() *http.Request { return gridRequest(1, "", "owner") },
+			func(g *rig) { g.thumbs[1] = "upload://posters/abc" }, answerRow,
+		},
 		{"the row is not there", func() *http.Request { return gridRequest(99, "", "owner") }, nil, answerRow},
-		{"the row cannot be read", func() *http.Request { return gridRequest(1, "", "owner") },
+		{
+			"the row cannot be read", func() *http.Request { return gridRequest(1, "", "owner") },
 			func(g *rig) {
 				g.server.Row = func(context.Context, int64) (string, int64, error) { return "", 0, errors.New("down") }
-			}, answerRow},
+			}, answerRow,
+		},
 		// The regular poster changed after the list was read: the row names
 		// the new poster's URL, which the list does not hold yet. Never the
 		// old twin.
-		{"the poster changed since the list was read", func() *http.Request { return gridRequest(1, "", "owner") },
+		{
+			"the poster changed since the list was read", func() *http.Request { return gridRequest(1, "", "owner") },
 			func(g *rig) {
 				g.thumbs[1] = "metadata://posters/tv.plex.agents.custom.clustarr.movie_" + nameOf("https://c.example/art/movie/u1/poster?v=NEW")
-			}, answerUnpaired},
+			}, answerUnpaired,
+		},
 		{"the client sent no token", func() *http.Request { return gridRequest(1, "", "") }, nil, answerNoToken},
 		{"Plex would not show this client the item", func() *http.Request { return gridRequest(1, "", "guest") }, nil, answerDenied},
-		{"clustarr does not have the twin", func() *http.Request { return gridRequest(1, "", "owner") },
-			func(g *rig) { g.server.Twins = &Twins{URL: g.art.srv.URL + "/nowhere"} }, answerBytes},
-		{"clustarr is slower than the budget", func() *http.Request { return gridRequest(1, "", "owner") },
-			func(g *rig) { g.art.delay = 200 * time.Millisecond; g.server.Budget = 20 * time.Millisecond }, answerTime},
+		{
+			"clustarr does not have the twin", func() *http.Request { return gridRequest(1, "", "owner") },
+			func(g *rig) { g.server.Twins = &Twins{URL: g.art.srv.URL + "/nowhere"} }, answerBytes,
+		},
+		{
+			"clustarr is slower than the budget", func() *http.Request { return gridRequest(1, "", "owner") },
+			func(g *rig) { g.art.delay = 200 * time.Millisecond; g.server.Budget = 20 * time.Millisecond }, answerTime,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newRig(t, 1)

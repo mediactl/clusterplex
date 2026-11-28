@@ -108,10 +108,19 @@ func (p *Pairs) Refresh(ctx context.Context) error {
 }
 
 // twinPath reports whether path is one a twin is fetched by: a path under
-// /art on clustarr's UI that asks for the compact size, never another host.
+// /art on clustarr's UI, written plainly (an escaped one could name another
+// host once joined to the UI's URL), that asks for the compact size and
+// carries the twin's digest, which is what lets a scaled answer be kept.
 func twinPath(path string) bool {
+	if !strings.HasPrefix(path, "/art/") {
+		return false
+	}
 	u, err := url.Parse(path)
-	return err == nil && u.Scheme == "" && u.Host == "" && strings.HasPrefix(u.Path, "/art/") && u.Query().Get("size") == "compact"
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || !strings.HasPrefix(u.Path, "/art/") {
+		return false
+	}
+	q := u.Query()
+	return q.Get("size") == "compact" && q.Get("v") != ""
 }
 
 func (p *Pairs) fetch(ctx context.Context, etag string) (compact map[string]string, newETag string, changed bool, err error) {

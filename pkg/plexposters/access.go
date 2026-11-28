@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
@@ -21,8 +22,9 @@ const (
 	maxAccess = 4096
 	// accessTimeout bounds one question to Plex.
 	accessTimeout = 5 * time.Second
-	// maxAccessBody caps what is read of Plex's answer before it is let go.
-	maxAccessBody = 64 << 10
+	// maxAccessBody caps what is read of Plex's answer: an item's own
+	// metadata is tens of KiB.
+	maxAccessBody = 1 << 20
 )
 
 // Access asks Plex whether a client may see an item, and remembers the
@@ -132,14 +134,32 @@ func (a *Access) ask(ctx context.Context, from *http.Request, token string, item
 	req.Host = from.Host
 	req.Header.Set("X-Plex-Token", token)
 	req.Header.Set("Accept", "application/json")
-	// The answer's status is all that is read: no item is asked for.
-	req.Header.Set("X-Plex-Container-Start", "0")
-	req.Header.Set("X-Plex-Container-Size", "0")
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return false, false
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAccessBody))
-	return resp.StatusCode == http.StatusOK, true
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAccessBody))
+		return false, true
+	}
+	// The yes is the item itself in the answer: a 200 that holds nothing,
+	// or something else, is what a filtered client gets.
+	var answer struct {
+		MediaContainer struct {
+			Metadata []struct {
+				RatingKey string `json:"ratingKey"`
+			} `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAccessBody)).Decode(&answer); err != nil {
+		return false, true
+	}
+	want := strconv.FormatInt(item, 10)
+	for _, m := range answer.MediaContainer.Metadata {
+		if m.RatingKey == want {
+			return true, true
+		}
+	}
+	return false, true
 }

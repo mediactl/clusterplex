@@ -19,6 +19,16 @@ var errNoBox = errors.New("plexposters: the box asked for has no size")
 // covering the box (minSize=1) or fitting inside it, and never larger than
 // the image. A box or an image with no size is 0, 0.
 func OutSize(srcW, srcH, boxW, boxH int, cover bool) (w, h int) {
+	w, h = boxSize(srcW, srcH, boxW, boxH, cover)
+	if w >= srcW || h >= srcH {
+		return srcW, srcH
+	}
+	return w, h
+}
+
+// boxSize is the size the box asks of the image, its shape kept, whether or
+// not that is larger than the image.
+func boxSize(srcW, srcH, boxW, boxH int, cover bool) (w, h int) {
 	if srcW <= 0 || srcH <= 0 || boxW <= 0 || boxH <= 0 {
 		return 0, 0
 	}
@@ -33,9 +43,6 @@ func OutSize(srcW, srcH, boxW, boxH int, cover bool) (w, h int) {
 		w, h = boxW, (srcH*boxW+srcW/2)/srcW
 	} else {
 		w, h = (srcW*boxH+srcH/2)/srcH, boxH
-	}
-	if w >= srcW || h >= srcH {
-		return srcW, srcH
 	}
 	return max(w, 1), max(h, 1)
 }

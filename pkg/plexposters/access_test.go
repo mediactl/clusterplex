@@ -28,11 +28,20 @@ func newFakePlex(t *testing.T) *fakePlex {
 		p.mu.Lock()
 		p.calls = append(p.calls, r.Clone(context.Background()))
 		p.mu.Unlock()
-		if r.Header.Get("X-Plex-Token") != "owner" {
+		id := strings.TrimPrefix(r.URL.Path, "/library/metadata/")
+		switch r.Header.Get("X-Plex-Token") {
+		case "owner":
+			_, _ = w.Write([]byte(`{"MediaContainer":{"size":1,"Metadata":[{"ratingKey":"` + id + `","title":"x"}]}}`))
+		case "filtered":
+			// A 200 that holds no item is not a yes.
+			_, _ = w.Write([]byte(`{"MediaContainer":{"size":0}}`))
+		case "other-item":
+			_, _ = w.Write([]byte(`{"MediaContainer":{"size":1,"Metadata":[{"ratingKey":"999999"}]}}`))
+		case "not-json":
+			_, _ = w.Write([]byte(`<MediaContainer size="1"/>`))
+		default:
 			w.WriteHeader(http.StatusUnauthorized)
-			return
 		}
-		_, _ = w.Write([]byte(`{"MediaContainer":{"size":0}}`))
 	}))
 	t.Cleanup(p.srv.Close)
 	return p
@@ -71,7 +80,7 @@ func TestAccessAsksPlexOncePerTokenAndLibrary(t *testing.T) {
 	assert.Equal(t, "/library/metadata/42", asked.URL.Path)
 	assert.Empty(t, asked.URL.RawQuery, "the token travels in a header, never in the URL Plex logs")
 	assert.Equal(t, "owner", asked.Header.Get("X-Plex-Token"))
-	assert.Equal(t, "0", asked.Header.Get("X-Plex-Container-Size"))
+	assert.Empty(t, asked.Header.Get("X-Plex-Container-Size"), "the item itself is asked for: its presence in the answer is the yes")
 
 	// Another library is another question.
 	assert.True(t, a.Allowed(ctx, posterRequest(grid, "owner"), 5, 77))
@@ -113,4 +122,16 @@ func TestAccessDoesNotRememberAPlexThatDidNotAnswer(t *testing.T) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	assert.Empty(t, a.answers)
+}
+
+// Plex's yes is the item in its answer, not the status alone: a 200 that
+// holds no item, another item, or nothing that can be read is a no.
+func TestAccessTakesOnlyTheItemItselfForAYes(t *testing.T) {
+	plex := newFakePlex(t)
+	a := &Access{Target: plex.target()}
+	const grid = "/photo/:/transcode?width=360&height=360&url=%2Flibrary%2Fmetadata%2F42%2Fthumb%2F1"
+	for _, token := range []string{"filtered", "other-item", "not-json"} {
+		assert.False(t, a.Allowed(context.Background(), posterRequest(grid, token), 4, 42), token)
+	}
+	assert.True(t, a.Allowed(context.Background(), posterRequest(grid, "owner"), 4, 42))
 }
