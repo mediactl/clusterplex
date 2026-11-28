@@ -233,8 +233,16 @@ plex:
     # (clusterplex_poster_requests_total: platform, width asked, and what
     # the request would have met) and logs one line per distinct kind of
     # request (subsystem posters), never a token, a title or an item's key.
-    # serve is not built yet and observes. Read at the manager's start.
+    # serve: a poster request that is small by the rules below is answered
+    # with clustarr's compact rendition, scaled as Plex scales the regular
+    # one; any doubt (no compact twin, a client Plex would refuse, clustarr
+    # not answering) leaves the request to Plex. Read at the manager's start.
     mode: "off"
+    # Which requests are small: any whose box is no wider than maxWidth, in
+    # the pixels asked for. By size alone: an image request names no
+    # platform. Plex for iOS asks for every poster in a 360 x 360 box.
+    rules:
+      - maxWidth: 450
   # A Secret holding a plex.tv claim code (https://plex.tv/claim) under
   # claimSecret.key, exchanged for the server's token at the next start when
   # the server has none or, with plex.clustarr.tokenSecret, when the code is

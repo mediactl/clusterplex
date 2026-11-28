@@ -79,6 +79,12 @@ data:
           {{- end }}
       compactPosters:
         mode: {{ (default dict .Values.plex.compactPosters).mode | default "off" | quote }}
+        {{- with (default dict .Values.plex.compactPosters).rules }}
+        rules:
+          {{- range . }}
+          - maxWidth: {{ .maxWidth }}
+          {{- end }}
+        {{- end }}
       liveTV:
         enabled: {{ .Values.plex.liveTV.enabled }}
         language: {{ .Values.plex.liveTV.language | default "eng" | quote }}

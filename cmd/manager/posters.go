@@ -32,9 +32,11 @@ type CompactPostersConfig struct {
 	// Mode is "off" (the default: poster requests are not looked at),
 	// "observe" (every request still goes to Plex; the proxy counts what
 	// clients ask for, clusterplex_poster_requests_total, and logs one line
-	// per distinct kind of request) or "serve". Serving is not built: until
-	// it is, "serve" observes.
+	// per distinct kind of request) or "serve" (a small poster request is
+	// answered with clustarr's compact rendition).
 	Mode string `mapstructure:"mode"`
+	// Rules say which requests are small. "serve" needs at least one.
+	Rules []plexposters.Rule `mapstructure:"rules"`
 }
 
 // Observes reports whether the proxy looks at poster requests.
@@ -53,6 +55,14 @@ func loadCompactPosters(v *viper.Viper) (CompactPostersConfig, error) {
 	case compactPostersOff, compactPostersObserve, compactPostersServe:
 	default:
 		return cp, fmt.Errorf("%s.mode: %q is not off, observe or serve", compactPostersKey, cp.Mode)
+	}
+	for i, rule := range cp.Rules {
+		if rule.MaxWidth <= 0 {
+			return cp, fmt.Errorf("%s.rules[%d].maxWidth: %d is not a width in pixels", compactPostersKey, i, rule.MaxWidth)
+		}
+	}
+	if cp.Mode == compactPostersServe && len(cp.Rules) == 0 {
+		return cp, fmt.Errorf("%s.rules: serve needs a rule to say which poster requests are small", compactPostersKey)
 	}
 	return cp, nil
 }
