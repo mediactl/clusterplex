@@ -98,6 +98,8 @@ func TestParseReadsWhatAClientAsksFor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := plexposters.Parse(get(t, tc.target, tc.header))
 			require.True(t, ok)
+			// Every request here carries only parameters a server knows.
+			tc.want.Understood = true
 			assert.Equal(t, tc.want, got)
 		})
 	}
