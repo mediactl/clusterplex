@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,15 @@ func (p *Pairs) Has(name string) bool {
 	defer p.mu.RUnlock()
 	_, ok := p.compact[name]
 	return ok
+}
+
+// Compact is the path, under clustarr UI's URL, of the twin of the
+// downloaded poster of that name.
+func (p *Pairs) Compact(name string) (path string, ok bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	path, ok = p.compact[name]
+	return path, ok
 }
 
 // Len is how many posters have a twin.
@@ -97,6 +107,13 @@ func (p *Pairs) Refresh(ctx context.Context) error {
 	return err
 }
 
+// twinPath reports whether path is one a twin is fetched by: a path under
+// /art on clustarr's UI that asks for the compact size, never another host.
+func twinPath(path string) bool {
+	u, err := url.Parse(path)
+	return err == nil && u.Scheme == "" && u.Host == "" && strings.HasPrefix(u.Path, "/art/") && u.Query().Get("size") == "compact"
+}
+
 func (p *Pairs) fetch(ctx context.Context, etag string) (compact map[string]string, newETag string, changed bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -136,7 +153,7 @@ func (p *Pairs) fetch(ctx context.Context, etag string) (compact map[string]stri
 	}
 	compact = make(map[string]string, len(list.Posters))
 	for _, e := range list.Posters {
-		if e.URL == "" || e.Compact == "" {
+		if e.URL == "" || !twinPath(e.Compact) {
 			continue
 		}
 		sum := sha1.Sum([]byte(e.URL)) //nolint:gosec // as above
