@@ -192,6 +192,13 @@ plex:
     # gateway that terminates TLS, say) see them: a TLS connection passes
     # through the proxy unread. On unless set false.
     onNowHubs: true
+    # Take the airings that are over out of each guide the managers build
+    # (cloudGuide or xmltvGuide "manager"), every five minutes, ahead of
+    # Plex's own purge. Plex purges an airing three hours after it ends, but
+    # its writes to a built guide are held, so without this it finds every
+    # aired airing again every five minutes and works through them all, more
+    # each hour until the next build. On unless set false.
+    trimAired: true
     # Who fills a Plex cloud lineup's guide: "pms", PMS's own loads and
     # refreshes, or "manager", the managers build it from Plex's guide
     # service, their fetching spread across the pods, and PMS's own writes
@@ -278,8 +285,9 @@ plex:
   # Go collects (100, Go's own, lets it reach twice the live heap; 50 holds
   # it to one and a half). The manager allocates little, so a lower figure
   # costs next to nothing in CPU and is the plainer way to a smaller pod
-  # than goMemLimit, which only bites near its limit. Empty sets none.
-  goGC: ""
+  # than goMemLimit, which only bites near its limit. Empty sets none (Go's
+  # 100).
+  goGC: "50"
   # Serve Go's profiles of the manager under /debug/pprof/ on the probe port
   # (heap, allocs, a CPU profile, goroutines), for measuring what it holds
   # and burns. Off unless asked: the probe port is open to the pod network.
@@ -537,6 +545,13 @@ postgres:
   # so the database's max_connections has to cover poolMax times plex.replicas.
   poolSize: 50
   poolMax: 100
+  # Prepared statements the shim keeps on each connection. PostgreSQL holds
+  # every one's plan in that connection's backend process, 0.4 to 0.8 MB a
+  # statement for Plex's, so this times Plex's busy connections (about five)
+  # is most of what the database's primary holds beyond its shared buffers.
+  # A smaller cache prepares (and plans) evicted statements again. Empty
+  # leaves the shim's own 128.
+  statementCache: ""
   # The password is read from a Secret rather than set here, so it stays out of
   # values and out of the rendered manifests.
   passwordSecret:

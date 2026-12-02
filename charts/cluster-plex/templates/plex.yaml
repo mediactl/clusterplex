@@ -138,6 +138,10 @@ spec:
               value: {{ .Values.postgres.poolSize | quote }}
             - name: CLUSTERPLEX_POSTGRES_POOL_MAX
               value: {{ .Values.postgres.poolMax | quote }}
+            {{- with .Values.postgres.statementCache }}
+            - name: CLUSTERPLEX_POSTGRES_STATEMENT_CACHE
+              value: {{ . | quote }}
+            {{- end }}
             - name: CLUSTERPLEX_POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:

@@ -269,6 +269,7 @@ func newFlagSet(lo *logging.Options) *pflag.FlagSet {
 	fs.String("postgres-schema", "plex", "schema holding Plex's tables; required, because the shim always interpolates it into search_path")
 	fs.Int("postgres-pool-size", 50, "connections the shim keeps open to the library database")
 	fs.Int("postgres-pool-max", 100, "most connections the shim will open; the database max_connections must cover this times the pod count")
+	fs.Int("postgres-statement-cache", 0, "prepared statements the shim keeps on each connection to the library database, each of whose plans PostgreSQL holds in that connection's backend; 0 leaves the shim's own 128")
 	fs.String("postgres-sslmode", "disable", "libpq sslmode for the library database")
 	fs.Bool("block-plex-tv", false, "keep every pod away from plex.tv, the lease holder included; Plex still serves but cannot be claimed or reached remotely")
 	fs.String("plex-transcode-dir", "/transcode", "per-pod directory Plex writes transcode chunks to; it must be the path the pod mounts, not shared storage")
@@ -364,15 +365,16 @@ func loadConfig(args []string) (Config, error) {
 		ShadowSyncTables:  v.GetString("shadow-sync-tables"),
 		Claim:             strings.TrimSpace(v.GetString(claimKey)),
 		Postgres: plexdb.Config{
-			Host:     v.GetString("postgres-host"),
-			Port:     port("postgres-port"),
-			Database: v.GetString("postgres-database"),
-			User:     v.GetString("postgres-user"),
-			Password: v.GetString("postgres-password"),
-			Schema:   v.GetString("postgres-schema"),
-			PoolSize: v.GetInt("postgres-pool-size"),
-			PoolMax:  v.GetInt("postgres-pool-max"),
-			SSLMode:  v.GetString("postgres-sslmode"),
+			Host:           v.GetString("postgres-host"),
+			Port:           port("postgres-port"),
+			Database:       v.GetString("postgres-database"),
+			User:           v.GetString("postgres-user"),
+			Password:       v.GetString("postgres-password"),
+			Schema:         v.GetString("postgres-schema"),
+			PoolSize:       v.GetInt("postgres-pool-size"),
+			PoolMax:        v.GetInt("postgres-pool-max"),
+			StatementCache: v.GetInt("postgres-statement-cache"),
+			SSLMode:        v.GetString("postgres-sslmode"),
 		},
 	}
 	if err := validateExternalURL(c.ExternalURL); err != nil {

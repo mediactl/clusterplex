@@ -570,12 +570,22 @@ it (`plex.clustarr.source: push`), holds a copy of clustarr's library in its
 heap. Three settings bear on what the pod holds:
 
 - `plex.goGC` sets `GOGC`: how far the heap may grow past what is live
-  before Go collects. Go's own 100 lets it reach twice the live heap; `50`
-  holds it to one and a half. The manager allocates little once its log
-  tailer has nothing to read (it took a 256 KiB buffer per log file every
-  second until 2026-12-02), so a lower figure costs next to nothing.
+  before Go collects. Go's own 100 lets it reach twice the live heap; the
+  chart's `50` holds it to one and a half. The manager allocates little
+  once its log tailer has nothing to read (it took a 256 KiB buffer per
+  log file every second until 2026-12-02), so the lower figure costs next
+  to nothing. Empty sets none.
 - `plex.goMemLimit` sets `GOMEMLIMIT`, which only bites as the heap nears
   it: a limit far above the heap changes nothing.
+- `postgres.statementCache` (`--postgres-statement-cache`) is how many
+  prepared statements the shim keeps on each connection
+  (`PLEX_PG_STMT_CACHE_SIZE`; unset, the shim's own 128). This one sizes
+  the database, not the pod: PostgreSQL holds each statement's plan in
+  the connection's backend, 0.4 to 0.8 MB apiece for Plex's, and Plex's
+  five or so busy connections held 56 to 107 MB each on talos. A smaller
+  cache frees that and plans an evicted statement again when Plex next
+  runs it; the shim's ten-minute counters line (`PLEX_PG_LOG_LEVEL=INFO`)
+  says how often that happens.
 - `--pprof` (`CLUSTERPLEX_PPROF`, chart `plex.pprof`) serves Go's profiles
   under `/debug/pprof/` on the probe port: `heap`, `allocs`,
   `profile?seconds=30`, `goroutine`. Off unless asked, the probe port being
@@ -1215,6 +1225,21 @@ XMLTV lineup (a block of clustarr's custom guides, whose device serves
   the guides a build installed are known from their schemas, before the
   converger names them). PMS's later writes
   to the guide are held, as for a built cloud guide.
+- **The writer trims what has aired** (`trimAired`, on unless set
+  `false`). PMS purges an airing three hours after it ends, every five
+  minutes, and on a built guide that purge's deletes are held like every
+  other write: PMS is told they ran, finds the same airings at its next
+  purge, and works through them all again, one small query at a time. On
+  talos that was 28 CPU-seconds of PMS and 7 of PostgreSQL every five
+  minutes for 2,530 airings, more by 500 airings each hour from three
+  hours after a build until the next one (2026-12-02). So the lease holder
+  takes them out itself, every five minutes and fifteen minutes ahead of
+  PMS's three hours: the airing and its part, an episode or a movie with
+  no airing left, a season with no episode, a show with no season, their
+  taggings, and a channel's tagging on what no longer airs there; an item
+  that keeps an airing has its count lowered. What is left is the guide a
+  build at that moment would write from the same listings, and PMS's
+  purge finds nothing. It applies to a built cloud guide the same way.
 - **One writer.** The key turns on the single guide writer
   (`GuideWriter`), as `cloudGuide: manager` and `severalPods` do.
 

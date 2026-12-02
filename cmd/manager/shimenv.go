@@ -126,6 +126,9 @@ func pgEnv(cfg Config) []string {
 		"PLEX_PG_POOL_SIZE=" + strconv.Itoa(cfg.Postgres.PoolSize),
 		"PLEX_PG_POOL_MAX=" + strconv.Itoa(cfg.Postgres.PoolMax),
 	}
+	if n := cfg.Postgres.StatementCache; n > 0 {
+		env = append(env, "PLEX_PG_STMT_CACHE_SIZE="+strconv.Itoa(n))
+	}
 	return env
 }
 

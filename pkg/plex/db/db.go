@@ -60,6 +60,11 @@ type Config struct {
 	// pods.
 	PoolSize int
 	PoolMax  int
+	// StatementCache is how many prepared statements the shim keeps on
+	// each connection (PLEX_PG_STMT_CACHE_SIZE); 0 leaves the shim's own
+	// default, 128. PostgreSQL holds each one's plan in the connection's
+	// backend, 0.4 to 0.8 MB a statement for Plex's.
+	StatementCache int
 	// SSLMode is libpq's sslmode; "disable" for an in-cluster database.
 	SSLMode string
 }
