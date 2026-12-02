@@ -352,8 +352,11 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
     cutover re-stamps rows without replacing a stream (`Apply` replaces
     streams only for a new probe hash) or asking for a refresh. Collections
     still read Movies and Series, and `PlexIDShared` answers false under
-    `push`. Delete `watch`, `clustarrobj` and `clustarrlib` once `push` has
-    run on talos.
+    `push`. Run together with clustarr's client and documents on a kind rig
+    (2026-12-02, the design's "As built": a post, a transcode's new
+    streams on the same row, a sync, ratings and a refresh, a scan, a
+    delete, against a stock PMS). Delete `watch`, `clustarrobj` and
+    `clustarrlib` once `push` has run on talos.
 - **Only `cmd/remux-worker` and `cmd/video-worker` link ffgo.** The
   manager, shim, proxy and maintenance binaries are static and run from a
   scratch image; ffgo (purego) would make them dynamic.

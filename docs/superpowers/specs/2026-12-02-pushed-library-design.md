@@ -182,4 +182,30 @@ the record of what was posted.
   routes (`cmd/manager/library.go`), `source: push` in the watcher
   (`clustarrwatch/push.go`), `Projector.DeleteFile`, `Stamps` and `FillRatingsFromBadges`.
   Not deployed; talos stays on `watch`.
-- Not yet: clustarr's pusher; the deletion of `watch`.
+- 2026-12-02, clustarr: the client, the documents and the poster that hangs off its
+  loop's passes (its ADR-0027; f61ecffa, 664e0656).
+- **Run together on kind, 2026-12-02** (a throwaway cluster of its own:
+  `k8s/overlays/kind-clustarr` at aea2aa6, one pod, an identifier of its own, unclaimed,
+  `source: push`; stock PMS 1.43.5.11079 and its Postgres), driven by clustarr's own
+  client and document builder (`TestALivePlexTakesTheLibrary`, with the pod's local admin
+  token):
+  - a posted file: one movie row under the posted guid, one media row stamped with the
+    file's id and the document's version, the part at the mapped path, an H.264 video, two
+    audio and one subtitle stream; PMS's `/library/sections/1/all` listed it;
+  - the same file after a transcode: the same media row, HEVC and one E-AC-3 stream, the
+    other audio track and the subtitle gone, still one item, and PMS listed the new codecs;
+  - a sync: current at the posted version, needed at any other; an empty one refused (409);
+  - ratings posted and a refresh asked: both columns written, the refresh sent to PMS a
+    minute on (the scheduler's quiet time) and `refreshed_at` set; PMS's analysis of the
+    projected item skipped as before;
+  - "Scan library" (`/api/v1/scan`): 200, and `syncWanted` true in the next answer until a
+    sync; a path no library covers: 422;
+  - a delete: no live media row, the item trashed, as the projection leaves one.
+
+  Three pods started together answered provisioning 401 until one was left and restarted:
+  the unclaimed server's shared `.LocalAdminToken` (CLAUDE.md), nothing of this change.
+  Not shown by the rig: a refresh erasing the ratings and the badges putting them back,
+  since its stand-in provider answers no item (that rule is held against Plex's schema by
+  `TestErasedRatingsAreFilledFromTheBadgesPlexKeeps`); a request forwarded between pods;
+  clustarr's poster inside a running manager.
+- Not yet: the cutover on talos; the deletion of `watch`.
