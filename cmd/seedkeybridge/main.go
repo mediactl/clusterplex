@@ -1,0 +1,108 @@
+// Command seedkeybridge carries Plex's media rows across clustarr's cutover
+// to its library_v1 contract without a re-seed (clustarr's native-columns
+// design, section 4: the exact bridge). It reads every MediaFile from
+// clustarr's JSON tables and computes, with this reader's code, the seed
+// key each row was stamped with today and the v2 key a library_v1 read
+// gives; then, in Plex's database, a row whose stored key is its file's
+// current old key takes the v2 key, and every other row is left for the
+// reconcile to seed. The old keys of the rows it stamps are saved to a file:
+// a rollback of cluster-plex to the old reader restores them, or seeds
+// again. It writes only with -write.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/mediactl/clusterplex/pkg/clustarrobj"
+	"github.com/mediactl/clusterplex/pkg/plexproject"
+)
+
+func main() {
+	var (
+		clustarrDSN = flag.String("clustarr-dsn", os.Getenv("CLUSTARR_LIBRARY_DSN"), "clustarr's library database (its JSON tables)")
+		schema      = flag.String("schema", "library", "the schema holding clustarr's JSON tables: library, or library_json after the conversion renamed it")
+		plexDSN     = flag.String("plex-dsn", os.Getenv("PLEX_DSN"), "Plex's database, its search_path at Plex's schema")
+		out         = flag.String("old-keys", "seedkeys-old.json", "where the stamped rows' old keys are saved")
+		write       = flag.Bool("write", false, "stamp the rows; without it, count only")
+	)
+	flag.Parse()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(context.Background(), log, *clustarrDSN, *schema, *plexDSN, *out, *write); err != nil {
+		log.Error("the bridge failed", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, log *slog.Logger, clustarrDSN, schema, plexDSN, out string, write bool) error {
+	keys, err := fileKeys(ctx, clustarrDSN, schema)
+	if err != nil {
+		return err
+	}
+	log.Info("read clustarr's files", "files", len(keys))
+	plex, err := pgx.Connect(ctx, plexDSN)
+	if err != nil {
+		return fmt.Errorf("connect to Plex's database: %w", err)
+	}
+	defer func() { _ = plex.Close(ctx) }()
+	tx, err := plex.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rep, err := plexproject.BridgeSeedKeys(ctx, tx, keys, write)
+	if err != nil {
+		return err
+	}
+	saved, err := json.Marshal(rep.Old)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, saved, 0o600); err != nil {
+		return fmt.Errorf("save the old keys: %w", err)
+	}
+	if write {
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	log.Info("the bridge", "write", write, "rows", rep.Rows, "stamped", rep.Stamped, "stale", rep.Stale, "unknown", rep.Unknown, "oldKeys", out)
+	return nil
+}
+
+// fileKeys streams every MediaFile from clustarr's JSON tables and keeps
+// only its two keys, by uid: today's (old) and the v2 form.
+func fileKeys(ctx context.Context, dsn, schema string) (map[string]plexproject.SeedKeys, error) {
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("connect to clustarr's library: %w", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	rows, err := conn.Query(ctx, `SELECT CASE WHEN o.status IS NULL THEN o.body ELSE o.body || jsonb_build_object('status', o.status) END
+		FROM `+pgx.Identifier{schema, "mediafile"}.Sanitize()+` o`)
+	if err != nil {
+		return nil, fmt.Errorf("read clustarr's files: %w", err)
+	}
+	defer rows.Close()
+	keys := map[string]plexproject.SeedKeys{}
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		u := &unstructured.Unstructured{}
+		if err := json.Unmarshal(body, &u.Object); err != nil {
+			return nil, fmt.Errorf("decode a file: %w", err)
+		}
+		o := clustarrobj.Of(u)
+		keys[string(u.GetUID())] = plexproject.SeedKeys{Old: o.SeedKey, New: clustarrobj.SeedKeyV2(o)}
+	}
+	return keys, rows.Err()
+}

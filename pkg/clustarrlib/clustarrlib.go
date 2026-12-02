@@ -58,6 +58,13 @@ type Source struct {
 	Namespace string
 	// Poll is the fallback read of the feed; zero is DefaultPoll.
 	Poll time.Duration
+	// Contract reads clustarr's library_v1 views (its native storage) in
+	// place of the JSON tables: the same objects, marked so their seed
+	// key is the v2 form (contract.go).
+	Contract bool
+	// Notifier, when set, is the pool's one LISTEN connection, shared
+	// with the other kinds' sources; unset, a watch holds its own.
+	Notifier *Notifier
 }
 
 var _ cache.ListerWatcher = (*Source)(nil)
@@ -75,6 +82,20 @@ func (s *Source) object(body []byte, version int64) (*unstructured.Unstructured,
 // sequence at that snapshot as the list's resourceVersion.
 func (s *Source) List(metav1.ListOptions) (runtime.Object, error) {
 	ctx := context.Background()
+	if s.Contract {
+		list := &unstructured.UnstructuredList{}
+		head, err := s.contractList(ctx, func(u *unstructured.Unstructured) error {
+			list.Items = append(list.Items, *u)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		list.SetAPIVersion("catalog.clustarr.io/v1alpha1")
+		list.SetKind(s.Kind + "List")
+		list.SetResourceVersion(strconv.FormatInt(head, 10))
+		return list, nil
+	}
 	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, fmt.Errorf("clustarrlib: list %s: %w", s.Kind, err)
@@ -119,10 +140,12 @@ func (s *Source) List(metav1.ListOptions) (runtime.Object, error) {
 	return list, nil
 }
 
-// change is one object's state at the end of a window of the feed.
+// change is one object's state at the end of a window of the feed: its
+// stored JSON, or (library_v1) the object built from its rows.
 type change struct {
 	typ     watch.EventType
 	body    []byte
+	obj     *unstructured.Unstructured
 	version int64
 }
 
@@ -133,6 +156,9 @@ type change struct {
 // given misses nothing. It answers a ResourceExpired error when cursor is
 // below what clustarr has trimmed: the informer lists again.
 func (s *Source) changes(ctx context.Context, cursor int64) ([]change, int64, error) {
+	if s.Contract {
+		return s.contractChanges(ctx, cursor)
+	}
 	rows, err := s.Pool.Query(ctx, `
 WITH h AS (SELECT seq, floor FROM library.head WHERE kind = $1),
 w AS (
@@ -266,6 +292,24 @@ func (w *watcher) fail(ctx context.Context, err error) {
 // bookmark that ends the initial events.
 func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 	s := w.src
+	if s.Contract {
+		stopped := false
+		head, err := s.contractList(ctx, func(u *unstructured.Unstructured) error {
+			if !w.send(ctx, watch.Event{Type: watch.Added, Object: u}) {
+				stopped = true
+				return context.Canceled
+			}
+			return nil
+		})
+		if stopped {
+			return 0, false
+		}
+		if err != nil {
+			w.fail(ctx, err)
+			return 0, false
+		}
+		return head, w.sendBookmark(ctx, head)
+	}
 	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		w.fail(ctx, fmt.Errorf("clustarrlib: list %s: %w", s.Kind, err))
@@ -311,12 +355,17 @@ func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 		w.fail(ctx, fmt.Errorf("clustarrlib: list %s: %w", s.Kind, err))
 		return 0, false
 	}
+	return head, w.sendBookmark(ctx, head)
+}
+
+// sendBookmark ends the initial events at head.
+func (w *watcher) sendBookmark(ctx context.Context, head int64) bool {
 	mark := &unstructured.Unstructured{}
 	mark.SetAPIVersion("catalog.clustarr.io/v1alpha1")
-	mark.SetKind(s.Kind)
+	mark.SetKind(w.src.Kind)
 	mark.SetResourceVersion(strconv.FormatInt(head, 10))
 	mark.SetAnnotations(map[string]string{metav1.InitialEventsAnnotationKey: "true"})
-	return head, w.send(ctx, watch.Event{Type: watch.Bookmark, Object: mark})
+	return w.send(ctx, watch.Event{Type: watch.Bookmark, Object: mark})
 }
 
 func (w *watcher) follow(ctx context.Context, cursor int64) {
@@ -338,10 +387,13 @@ func (w *watcher) follow(ctx context.Context, cursor int64) {
 				return
 			}
 			for _, c := range changes {
-				u, err := s.object(c.body, c.version)
-				if err != nil {
-					w.fail(ctx, err)
-					return
+				u := c.obj
+				if u == nil {
+					var err error
+					if u, err = s.object(c.body, c.version); err != nil {
+						w.fail(ctx, err)
+						return
+					}
 				}
 				if !w.send(ctx, watch.Event{Type: c.typ, Object: u}) {
 					return
@@ -366,6 +418,9 @@ func (w *watcher) follow(ctx context.Context, cursor int64) {
 // connection is lost; a notification is only a wake-up, and the poll covers
 // one that is missed.
 func (s *Source) listen(ctx context.Context) <-chan struct{} {
+	if s.Notifier != nil {
+		return s.Notifier.subscribe(ctx, s.Kind)
+	}
 	wake := make(chan struct{}, 1)
 	signal := func() {
 		select {
