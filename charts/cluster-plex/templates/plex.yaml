@@ -91,6 +91,14 @@ spec:
             - name: GOMEMLIMIT
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.plex.goGC }}
+            - name: GOGC
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.plex.pprof }}
+            - name: CLUSTERPLEX_PPROF
+              value: "true"
+            {{- end }}
             # The manager defaults these three to k8s/base's names
             # (cluster-plex-plextv, plex-workers, plex-main); the chart names
             # its objects after the release, so it says which. The Lease is

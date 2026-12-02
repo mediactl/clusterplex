@@ -1,0 +1,22 @@
+{
+  "MediaContainer": {
+    "size": 2,
+    "identifier": "com.plexapp.plugins.library",
+    "mediaTagPrefix": "/system/bundle/media/flags/",
+    "mediaTagVersion": 1792751779,
+    "Metadata": [
+      {
+        "key": "/library/metadata/30/file?url=upload%3A%2F%2Fart%2F4191f876c8f3018baab13e1beb53453f56c14830",
+        "ratingKey": "upload://art/4191f876c8f3018baab13e1beb53453f56c14830",
+        "thumb": "/library/metadata/30/file?url=upload%3A%2F%2Fart%2F4191f876c8f3018baab13e1beb53453f56c14830",
+        "selected": true
+      },
+      {
+        "key": "/library/metadata/30/file?url=upload%3A%2F%2Fart%2F7047adb22167bae03bfe036b26647f4bb0267874",
+        "ratingKey": "upload://art/7047adb22167bae03bfe036b26647f4bb0267874",
+        "thumb": "/library/metadata/30/file?url=upload%3A%2F%2Fart%2F7047adb22167bae03bfe036b26647f4bb0267874",
+        "selected": false
+      }
+    ]
+  }
+}

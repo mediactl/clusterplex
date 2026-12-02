@@ -91,6 +91,32 @@ func TestImageUploadedOnceThenLeft(t *testing.T) {
 	assert.Len(t, f.writesTo("POST /library/metadata/"+rk+"/posters"), 1)
 }
 
+// A background is left alone once Plex shows it, as a poster is. It was
+// not: the upload's name was read as upload://arts/, Plex writes
+// upload://art/, so every pass fetched the image and uploaded it again
+// (talos, one collection, every ten minutes until 2026-12-02).
+func TestABackgroundIsUploadedOnceThenLeft(t *testing.T) {
+	f := newFakePMS(t)
+	rk := f.add(fakeCollection{Section: "1", Title: "UP", Subtype: "movie", Smart: true, Content: storedContent(t, "1", "UP")})
+	img := &images{bodies: map[string][]byte{posterURL: posterBytes}}
+	now := syncNow
+	s := presentSyncer(f, img, &now)
+	spec := up()
+	spec.Background = &collections.Image{URL: posterURL}
+
+	out := s.Sync(t.Context(), ns, spec, collections.Previous{RatingKey: rk})
+	assert.True(t, collections.Healthy(out.Reason), out.Reason+": "+out.Message)
+	require.Len(t, f.writesTo("POST /library/metadata/"+rk+"/arts"), 1)
+	require.NotNil(t, out.Background)
+
+	now = syncNow.Add(10 * time.Minute)
+	out = s.Sync(t.Context(), ns, spec, collections.Previous{RatingKey: rk, Background: out.Background})
+	assert.Equal(t, collections.ReasonSynced, out.Reason, out.Message)
+	assert.Empty(t, out.PutBack, "nothing differed")
+	assert.Equal(t, 1, img.calls, "no fetch within 24 hours")
+	assert.Len(t, f.writesTo("POST /library/metadata/"+rk+"/arts"), 1, "no upload while Plex shows it")
+}
+
 func TestImagePutBackWhenAnotherIsSelected(t *testing.T) {
 	f := newFakePMS(t)
 	rk := f.add(fakeCollection{Section: "1", Title: "UP", Subtype: "movie", Smart: true, Content: storedContent(t, "1", "UP")})

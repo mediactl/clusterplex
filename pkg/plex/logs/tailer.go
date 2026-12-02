@@ -54,6 +54,9 @@ type Tailer struct {
 	mu     sync.Mutex
 	files  map[fileKey]*followed
 	behind bool
+	// buf is the one read buffer every file is read through; a pass holds
+	// mu, so two reads never share it.
+	buf []byte
 }
 
 // fileKey identifies a file by device and inode.
@@ -277,10 +280,22 @@ func (t *Tailer) read(ctx context.Context, fl *followed) error {
 		fl.partial = nil
 		fl.offset = 0
 	}
+	if info.Size() == fl.offset {
+		// Nothing was written since the last pass, which is nearly every
+		// pass of nearly every file. A read here would answer end of file;
+		// taking a buffer for it, once a second for each file followed,
+		// was 1.2 MB/s of garbage in a manager with nothing to do (talos,
+		// 2026-12-02) and what set the pace of its collector.
+		t.flushOpen(ctx, fl)
+		return nil
+	}
 	if _, err := fl.f.Seek(fl.offset, io.SeekStart); err != nil {
 		return err
 	}
-	buf := make([]byte, readChunk)
+	if t.buf == nil {
+		t.buf = make([]byte, readChunk)
+	}
+	buf := t.buf
 	for {
 		n, err := fl.f.Read(buf)
 		if n > 0 {

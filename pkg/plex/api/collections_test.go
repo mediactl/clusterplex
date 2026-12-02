@@ -269,6 +269,19 @@ func TestPostersParsesUploadSHA1(t *testing.T) {
 	require.Error(t, err)
 }
 
+// Plex names an uploaded background upload://art/<sha1>, not after the
+// list it is read from; the fixture is PMS 1.43.5's own answer.
+func TestPostersParsesABackgroundsUploadSHA1(t *testing.T) {
+	c, _ := pms(t, map[string]string{"GET /library/metadata/30/arts": collectionFixture(t, "arts.json")})
+	ps, err := c.Posters(t.Context(), "30", "arts")
+	require.NoError(t, err)
+	require.Len(t, ps, 2)
+	assert.True(t, ps[0].Selected)
+	assert.Equal(t, "4191f876c8f3018baab13e1beb53453f56c14830", ps[0].SHA1)
+	assert.False(t, ps[1].Selected)
+	assert.Equal(t, "7047adb22167bae03bfe036b26647f4bb0267874", ps[1].SHA1)
+}
+
 func TestUploadImageSendsTheBytes(t *testing.T) {
 	c, got := pms(t, map[string]string{"POST /library/metadata/30/arts": ``})
 	img := []byte("\x89PNG\r\n\x1a\nnot really")

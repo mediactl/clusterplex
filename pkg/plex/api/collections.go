@@ -114,7 +114,8 @@ type CollectionPrefs struct {
 }
 
 // Poster is one of an item's posters or backgrounds. SHA1 is an uploaded
-// image's (upload://posters/<sha1>), empty for any other.
+// image's (upload://posters/<sha1>, upload://art/<sha1>), empty for any
+// other.
 type Poster struct {
 	Key      string
 	Selected bool
@@ -299,13 +300,19 @@ func (c *Client) SetCollectionPrefs(ctx context.Context, ratingKey string, mode,
 	return c.do(ctx, http.MethodPut, "/library/metadata/"+url.PathEscape(ratingKey)+"/prefs", q, nil)
 }
 
-// imageKinds are the image lists of an item: posters and backgrounds.
-var imageKinds = map[string]bool{"posters": true, "arts": true}
+// imageKinds are the image lists of an item, posters and backgrounds, each
+// with the name Plex gives an upload of its kind: a poster's is
+// upload://posters/<sha1>, a background's upload://art/<sha1>, not the
+// list's own name (PMS 1.43.5 on talos, 2026-12-02; testdata/arts.json is
+// that answer). Read as upload://arts/, no background ever matched what
+// Plex had selected, and the one collection with a background had it
+// fetched and uploaded again on every pass.
+var imageKinds = map[string]string{"posters": "posters", "arts": "art"}
 
 // Posters lists an item's posters (kind "posters") or backgrounds
 // ("arts").
 func (c *Client) Posters(ctx context.Context, ratingKey, kind string) ([]Poster, error) {
-	if !imageKinds[kind] {
+	if imageKinds[kind] == "" {
 		return nil, fmt.Errorf("plex: %q is no image kind (posters or arts)", kind)
 	}
 	var out metadataContainer[struct {
@@ -319,7 +326,7 @@ func (c *Client) Posters(ctx context.Context, ratingKey, kind string) ([]Poster,
 	var ps []Poster
 	for _, m := range out.MediaContainer.Metadata {
 		p := Poster{Key: m.Key, Selected: bool(m.Selected)}
-		if sha, ok := strings.CutPrefix(m.RatingKey, "upload://"+kind+"/"); ok {
+		if sha, ok := strings.CutPrefix(m.RatingKey, "upload://"+imageKinds[kind]+"/"); ok {
 			p.SHA1 = sha
 		}
 		ps = append(ps, p)
@@ -330,7 +337,7 @@ func (c *Client) Posters(ctx context.Context, ratingKey, kind string) ([]Poster,
 // UploadImage uploads an image as the item's poster or background; Plex
 // selects it. An image over MaxImageBytes is refused unsent.
 func (c *Client) UploadImage(ctx context.Context, ratingKey, kind string, body []byte, contentType string) error {
-	if !imageKinds[kind] {
+	if imageKinds[kind] == "" {
 		return fmt.Errorf("plex: %q is no image kind (posters or arts)", kind)
 	}
 	if len(body) > MaxImageBytes {

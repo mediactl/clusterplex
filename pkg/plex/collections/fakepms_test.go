@@ -366,7 +366,10 @@ func (f *fakePMS) serve(w http.ResponseWriter, r *http.Request) {
 			for _, p := range *list {
 				rk := "default://"
 				if p.SHA1 != "" {
-					rk = "upload://" + parts[3] + "/" + p.SHA1
+					// As PMS names them: a poster's upload after its
+					// list, a background's "art", not "arts".
+					name := map[string]string{"posters": "posters", "arts": "art"}[parts[3]]
+					rk = "upload://" + name + "/" + p.SHA1
 				}
 				meta = append(meta, map[string]any{"key": p.Key, "ratingKey": rk, "selected": p.Selected})
 			}

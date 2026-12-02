@@ -267,6 +267,16 @@ plex:
   # plug-in hosts and the tuner service their share; empty sets none, and Go
   # then holds up to twice its live heap.
   goMemLimit: ""
+  # GOGC for the manager: how far its heap may grow past what is live before
+  # Go collects (100, Go's own, lets it reach twice the live heap; 50 holds
+  # it to one and a half). The manager allocates little, so a lower figure
+  # costs next to nothing in CPU and is the plainer way to a smaller pod
+  # than goMemLimit, which only bites near its limit. Empty sets none.
+  goGC: ""
+  # Serve Go's profiles of the manager under /debug/pprof/ on the probe port
+  # (heap, allocs, a CPU profile, goroutines), for measuring what it holds
+  # and burns. Off unless asked: the probe port is open to the pod network.
+  pprof: false
   # One pod per node where the cluster has the nodes (ScheduleAnyway, so a
   # smaller cluster still schedules). Every pod serves, so this is what makes
   # a node going away cost one third rather than everything.

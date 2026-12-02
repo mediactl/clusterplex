@@ -563,6 +563,26 @@ fill only when their pods' probe ports are scraped too, not just the Plex
 pods'. clustarr's chart ships its own (`Clustarr`, uid `clustarr`), and the
 two link to each other through their shared tag, `media`.
 
+### Measuring and sizing the manager
+
+The manager is the pod's main process and, until the library is posted to
+it (`plex.clustarr.source: push`), holds a copy of clustarr's library in its
+heap. Three settings bear on what the pod holds:
+
+- `plex.goGC` sets `GOGC`: how far the heap may grow past what is live
+  before Go collects. Go's own 100 lets it reach twice the live heap; `50`
+  holds it to one and a half. The manager allocates little once its log
+  tailer has nothing to read (it took a 256 KiB buffer per log file every
+  second until 2026-12-02), so a lower figure costs next to nothing.
+- `plex.goMemLimit` sets `GOMEMLIMIT`, which only bites as the heap nears
+  it: a limit far above the heap changes nothing.
+- `--pprof` (`CLUSTERPLEX_PPROF`, chart `plex.pprof`) serves Go's profiles
+  under `/debug/pprof/` on the probe port: `heap`, `allocs`,
+  `profile?seconds=30`, `goroutine`. Off unless asked, the probe port being
+  open to the pod network. Through the API server:
+  `kubectl get --raw /api/v1/namespaces/<ns>/pods/<pod>:8080/proxy/debug/pprof/heap > heap.pb.gz`,
+  then `go tool pprof -sample_index=inuse_space heap.pb.gz`.
+
 ### Settings that are per-pod, not per-cluster
 
 Rate limits apply to one Plex process, and every pod runs one. `WanTotalMaxUploadRate`
