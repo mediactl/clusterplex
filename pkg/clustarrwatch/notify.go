@@ -18,7 +18,11 @@ import (
 // sees only plain HTTP, misses the refreshes TLS clients ask for. Plex's
 // own notification stream reports every refresh from every client: a
 // library timeline entry for the item, ending in state 5. The watcher
-// follows it and sweeps the item once the burst is over.
+// follows it and, once the burst is over, sweeps the item and puts back
+// what the refresh erased of it: the extras a pusher told cluster-plex
+// (Extras; PMS sets an item's two sortable ratings to NULL at every
+// refresh), and the poster a row stuck on its match result's thumb has
+// now downloaded.
 
 const (
 	// libraryIdentifier names the library's timeline entries.
@@ -155,16 +159,47 @@ func (w *Watcher) flushSweeps(ctx context.Context) {
 		}
 	}
 	w.projMu.Unlock()
+	refreshed := map[string]int64{} // the sections with a refreshed item, by key
 	for _, k := range due {
 		ids, ok := w.provisioned(k.section)
 		if !ok {
 			continue
 		}
+		refreshed[k.section] = ids.Section
 		lock := w.sectionLock(k.section)
 		lock.Lock()
 		sctx, cancel := context.WithTimeout(ctx, sweepTimeout)
 		w.sweep(sctx, k.section, ids.Section, plexproject.SweepScope{Item: k.item})
 		cancel()
 		lock.Unlock()
+		w.applyExtras(ctx, k, ids.Section)
+	}
+	for key, section := range refreshed {
+		sctx, cancel := context.WithTimeout(ctx, sweepTimeout)
+		w.reconcilePosters(sctx, key, section)
+		cancel()
+	}
+}
+
+// applyExtras writes the pushed extras back onto the row Plex has just
+// refreshed. It takes no section lock: the statement sets two columns
+// nothing else writes, and the row's own lock is enough. A failure is
+// logged and left to the pass (resyncExtras).
+func (w *Watcher) applyExtras(ctx context.Context, k sweepKey, section int64) {
+	if w.Extras == nil {
+		return
+	}
+	sctx, cancel := context.WithTimeout(ctx, sweepTimeout)
+	defer cancel()
+	n, err := w.Extras.ApplyRow(sctx, section, k.item)
+	if err != nil {
+		w.Logger.Warn("extras: put back after a refresh; the pass will", "section", k.section, "item", k.item, "err", err)
+		return
+	}
+	if n > 0 {
+		if w.Counters.ExtrasApplied != nil {
+			w.Counters.ExtrasApplied("refresh", n)
+		}
+		w.Logger.Debug("extras: put back after a refresh", "section", k.section, "item", k.item)
 	}
 }

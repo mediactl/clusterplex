@@ -2,6 +2,7 @@ package clustarrwatch_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -160,4 +161,42 @@ func TestPlexRefreshingAnItemSweepsIt(t *testing.T) {
 		}
 	}
 	require.Equal(t, []int64{77}, items)
+}
+
+// Plex finishing an item's refresh puts back what the refresh erased of it:
+// the extras a pusher told cluster-plex are written onto that one row (PMS
+// sets an item's two sortable ratings to NULL at every refresh), and the
+// section's poster repair runs, since the refresh is when a row stuck on
+// its match result's thumb has its poster downloaded. Neither waits for
+// the pass, which here is an hour off. An item of a section the projection
+// does not own is not written.
+func TestPlexRefreshingAnItemPutsItsExtrasBack(t *testing.T) {
+	rp := &recordingProjector{}
+	p := &pms{events: make(chan string, 8)}
+	counted := map[string]int64{}
+	var mu sync.Mutex
+	startWith(t, p, func(w *clustarrwatch.Watcher) {
+		withProjection(rp, time.Hour)(w)
+		w.SweepDelay = 10 * time.Millisecond
+		w.ExtrasResync = time.Hour
+		w.Counters.ExtrasApplied = func(trigger string, n int64) {
+			mu.Lock()
+			defer mu.Unlock()
+			counted[trigger] += n
+		}
+	}, movie("m1", "Heat"))
+	require.Eventually(t, func() bool { return rp.extras.Sections()[1] == 1 && rp.PosterPasses(1) == 1 },
+		5*time.Second, 10*time.Millisecond, "the first pass")
+	require.Empty(t, rp.extras.Rows())
+
+	p.events <- timeline("com.plexapp.plugins.library", "9", 72, 5)
+	p.events <- timeline("com.plexapp.plugins.library", "1", 77, 5)
+	require.Eventually(t, func() bool { return len(rp.extras.Rows()) == 1 && rp.PosterPasses(1) == 2 },
+		5*time.Second, 10*time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	require.Equal(t, []appliedRow{{1, 77}}, rp.extras.Rows(), "the refreshed row, once, and not section 9's")
+	require.Equal(t, 1, rp.extras.Sections()[1], "no pass over the section was needed")
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, map[string]int64{"refresh": 1}, counted)
 }

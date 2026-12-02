@@ -42,6 +42,10 @@ type Counters struct {
 	Seeded        func()
 	SeedUnmatched func()
 	SeedErrors    func()
+	// ExtrasApplied counts the rows the pushed extras were written onto, by
+	// what asked: refresh (Plex finished refreshing the item) or pass (the
+	// backstop).
+	ExtrasApplied func(trigger string, n int64)
 	// Missing counts what the projection's sweeps did with files that are
 	// gone, by action: removed (a row Plex's scanner made, taken off its
 	// item), revived (one whose file came back) and projected (a row the
@@ -89,10 +93,13 @@ type Watcher struct {
 	// whose probe or markers change is seeded again.
 	Seed       func(ctx context.Context, plexPath string, in plexseed.Input) error
 	SeedResync time.Duration
-	// RatingsResync is how often the ratings Plex sorts by are written
-	// onto the provisioned sections' movies and shows again (default 10m):
-	// Plex erases an item's at each metadata refresh (resyncRatings).
-	RatingsResync time.Duration
+	// Extras, when set with Projection, is what a pusher told cluster-plex
+	// of an item that no metadata agent can set (pkg/plexextras): written
+	// onto a row when Plex reports it finished refreshing the item, which
+	// erases them, and onto every provisioned section every ExtrasResync
+	// (default 10m) as the backstop (resyncExtras).
+	Extras       Extras
+	ExtrasResync time.Duration
 	// SeedBatch is how many files one flush seeds (default 50).
 	SeedBatch int
 	// SeedRetry is the backoff for a file Plex has no part for yet or
@@ -270,10 +277,10 @@ func (w *Watcher) Run(ctx context.Context) error {
 	if resync <= 0 {
 		resync = 6 * time.Hour
 	}
-	var nextRatings time.Time // zero: the first tick
-	ratingsEvery := w.RatingsResync
-	if ratingsEvery <= 0 {
-		ratingsEvery = 10 * time.Minute
+	var nextExtras time.Time // zero: the first tick
+	extrasEvery := w.ExtrasResync
+	if extrasEvery <= 0 {
+		extrasEvery = 10 * time.Minute
 	}
 
 	every := w.FlushEvery
@@ -297,8 +304,8 @@ func (w *Watcher) Run(ctx context.Context) error {
 				if now := time.Now(); !now.Before(nextResync) && w.resyncProjection(ctx) {
 					nextResync = now.Add(resync)
 				}
-				if now := time.Now(); !now.Before(nextRatings) && w.resyncRatings(ctx) {
-					nextRatings = now.Add(ratingsEvery)
+				if now := time.Now(); !now.Before(nextExtras) && w.resyncExtras(ctx) {
+					nextExtras = now.Add(extrasEvery)
 				}
 				if !w.hadSections && !w.sectionsUnknown() {
 					// The sections just became known: everything that

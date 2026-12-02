@@ -58,6 +58,7 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
 | `pkg/plex/activity/` | What Tautulli reads from Plex, read by the manager: streams, plays, watch time, library counts, as Prometheus series and a span per finished play |
 | `pkg/plex/provision/` | Reconciling configured providers, agents and libraries into Plex |
 | `pkg/clustarrwatch/` | Following clustarr's catalog: folder rescans and item refreshes |
+| `pkg/plexextras/` | What Plex holds of an item that no metadata agent can set (today the two sortable ratings), as a pusher told the manager's `PUT /api/v1/items`: the store in `clusterplex.item_extras`, and the writes onto Plex's rows when told, after every refresh and in the watcher's pass. Names no pusher |
 | `pkg/plexposters/` | The posters clients ask Plex's photo transcoder for, seen by the proxy (clustarr's compact-posters design, 2026-11-27 §5.4). Built so far: `observe` (`plex.compactPosters.mode`), which claims no request and counts what was asked (`clusterplex_poster_requests_total`), and clustarr's pairing list (`Pairs`). Its `Divert` only parses and queues: it is on every poster request's way to Plex |
 | `pkg/plex/collections/` | Reconciling clustarr's PlexCollections into Plex's collections: the filter compiled as Plex Web encodes it, the members, the presentation, the status and finalizer, on the lease holder; and its PlexHubLayouts into each library's managed hubs (`hubs.go`, `hubs_controller.go`) |
 | `pkg/remux/` | Plex Web's DASH streams on the remux pool: classify and parse a shimmed job, the manifest, the fMP4 splitter (`remux`), the cache (`cache`), the ffgo pipeline (`pipeline`), the worker's gRPC server (`worker`), the manager's relay (`relay`) |
@@ -264,32 +265,40 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
   ImportList `spec.listed.tags` puts a tag on every Movie and Series the
   list names, so a smart PlexCollection filtering `label is <tag>` gathers
   the list and follows it. Tags join the chain key only when there are any.
-  Since 2026-11-27 it writes a movie's and a show's two **ratings** too
-  (owner, of the route for "Top Rated" collection rows: "cluster-plex
-  writes them"): `metadata_items.rating` and `audience_rating`, the only
-  ratings Plex sorts a library, a smart collection or its own Top Rated hub
-  by. PMS fills neither from a custom provider -- it keeps the provider's
-  `Rating` list as the item's badges (taggings of tag_type 316) and leaves
-  both columns NULL even when the provider also answers `rating` and
-  `audienceRating`, and a library on a custom agent has no ratings-source
-  preference (a stock PMS 1.43.5.11079 fed clustarr's own answers,
-  2026-11-27; talos that day: 1,279 movies and 544 shows, none with
-  either) -- and **every metadata refresh of an item sets the two back to
-  NULL**, so unlike a label they do not stay. They are therefore not
-  written at an apply (which itself asks for the refresh that would erase
-  them) but by a pass of their own, `Watcher.resyncRatings` every
-  `RatingsResync` (10 minutes): `plexproject.ReconcileRatings`, one
-  `UPDATE` a section over the cached Movies and Series, by the guid each
-  row carries (`AddRatings`: the keyed form and the prior one; an
-  edition's row under the movie's guid), writing only rows that differ.
-  The critic rating is Rotten Tomatoes' Tomatometer; the audience rating
-  IMDb's, else TMDB's, else Rotten Tomatoes' audience score
-  (`clustarrobj.ratingsOf`), one source wherever it exists so a sort
-  compares like with like; none is NULL, never zero. Ratings stay out of
-  `MetadataHash` and the chain key: they drift daily. Not written: the
-  two rating images (`at:ratingImage` in `extra_data`); the badges come
-  from the tags as before.
-  The same pass frees a row **stuck on its match result's thumb**
+  A movie's and a show's two **ratings** (`metadata_items.rating` and
+  `audience_rating`) are written too, since 2026-11-27 (owner, of the
+  route for "Top Rated" collection rows: "cluster-plex writes them"): they
+  are the only ratings Plex sorts a library, a smart collection or its own
+  Top Rated hub by. PMS fills neither from a custom provider -- it keeps
+  the provider's `Rating` list as the item's badges (taggings of tag_type
+  316) and leaves both columns NULL even when the provider also answers
+  `rating` and `audienceRating`, and a library on a custom agent has no
+  ratings-source preference (a stock PMS 1.43.5.11079 fed clustarr's own
+  answers, 2026-11-27) -- and **every metadata refresh of an item sets the
+  two back to NULL**, so unlike a label they do not stay.
+  **Since 2026-12-02 they are pushed, not read** (owner: cluster-plex
+  stands alone and whoever has data for Plex pushes it to an API
+  cluster-plex owns; `docs/superpowers/specs/2026-12-02-pushed-item-extras-design.md`).
+  `PUT /api/v1/items` on the manager's port (`cmd/manager/items.go`, every
+  pod) takes item documents shaped as a provider's metadata item
+  (`ratingKey`, `type`, the `guids` a row may carry, `rating`,
+  `audienceRating`; a field absent is not told, null is none) and
+  `pkg/plexextras` keeps them in `clusterplex.item_extras` in Plex's
+  database, per pusher `source`, with a `revision` the pusher uses to
+  notice a store that is not what it left. They are written onto Plex's
+  rows at three moments: when told, **when Plex reports the item's refresh
+  finished** (the notification follower's sweep, `Watcher.applyExtras`,
+  about `SweepDelay` after the refresh instead of the pass's 10 minutes),
+  and in `Watcher.resyncExtras` every `ExtrasResync` (10 minutes) as the
+  backstop. One `UPDATE` each, writing only rows that differ; a guid two
+  items name goes to the one listing it first. cluster-plex reads no
+  rating from a clustarr resource and holds no rule about rating sources:
+  which source is the critics' and which the audience's is the pusher's
+  (clustarr's ADR-0027). Not written: the two rating images
+  (`at:ratingImage` in `extra_data`); the badges come from the tags as
+  before. **Add a kind of extra as a field of the item document, never as
+  a read of a clustarr resource.**
+  The same pass, and the sweep after a refresh, free a row **stuck on its match result's thumb**
   (owner, 2026-11-28: "Yes, fix the 70 posters stuck on the cloud
   thumbnail"): PMS keeps a match's thumb as the item's and a refresh's
   download replaces it only when that is a new file, so such a row shows
