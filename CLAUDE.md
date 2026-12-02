@@ -757,7 +757,8 @@ hermetic. The nftables blocklist is only covered by `make test-netns`.
     "destroys" every airing that ended over three hours ago (N was exactly
     the guide's `media_items` with `ends_at <= now - 3h`), one small query
     at a time, on its generic thread pool: 28 CPU-seconds for 2,530 airings
-    on a Pi 5, and about 8 more in PostgreSQL. The shim **holds** the
+    on a Pi 5, and about 7 more in PostgreSQL (its primary runs at 170
+    millicores through a purge, 15 between). The shim **holds** the
     deletes (the guide's writer is the managers' build), PMS is told they
     ran, so nothing is deleted and the next purge finds the same airings
     and the 500 an hour that ended since: the cost climbs from nothing at a
