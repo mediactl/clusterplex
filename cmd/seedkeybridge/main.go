@@ -19,8 +19,9 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mediactl/clusterplex/pkg/clustarrlib"
 	"github.com/mediactl/clusterplex/pkg/clustarrobj"
 	"github.com/mediactl/clusterplex/pkg/plexproject"
 )
@@ -32,10 +33,18 @@ func main() {
 		plexDSN     = flag.String("plex-dsn", os.Getenv("PLEX_DSN"), "Plex's database, its search_path at Plex's schema")
 		out         = flag.String("old-keys", "seedkeys-old.json", "where the stamped rows' old keys are saved")
 		write       = flag.Bool("write", false, "stamp the rows; without it, count only")
+		verify      = flag.Bool("verify", false, "hold the two readers to each other: every MediaFile and Episode read from the JSON tables (-schema) and through library_v1 must be the same object as cluster-plex reads it; any difference fails")
 		restore     = flag.String("restore", "", "undo a bridge for a rollback: put back the old keys this file (the bridge's -old-keys) holds, where a row still holds the v2 key it was given")
 	)
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if *verify {
+		if err := check(context.Background(), log, *clustarrDSN, *schema); err != nil {
+			log.Error("the readers differ", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *restore != "" {
 		if err := undo(context.Background(), log, *plexDSN, *restore, *write); err != nil {
 			log.Error("the restore failed", "err", err)
@@ -85,6 +94,29 @@ func run(ctx context.Context, log *slog.Logger, clustarrDSN, schema, plexDSN, ou
 	return nil
 }
 
+// check is -verify: it fails on any difference between the readers,
+// naming the first of them.
+func check(ctx context.Context, log *slog.Logger, dsn, schema string) error {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	diffs, err := clustarrlib.Verify(ctx, pool, schema, "")
+	if err != nil {
+		return err
+	}
+	if len(diffs) > 0 {
+		shown := diffs
+		if len(shown) > 20 {
+			shown = shown[:20]
+		}
+		return fmt.Errorf("%d differences, the first: %v", len(diffs), shown)
+	}
+	log.Info("the readers agree on every MediaFile and Episode")
+	return nil
+}
+
 // undo puts back the old keys a bridge saved, compare-then-write.
 func undo(ctx context.Context, log *slog.Logger, plexDSN, file string, write bool) error {
 	raw, err := os.ReadFile(file)
@@ -126,8 +158,9 @@ func fileKeys(ctx context.Context, dsn, schema string) (map[string]plexproject.S
 		return nil, fmt.Errorf("connect to clustarr's library: %w", err)
 	}
 	defer func() { _ = conn.Close(ctx) }()
-	rows, err := conn.Query(ctx, `SELECT CASE WHEN o.status IS NULL THEN o.body ELSE o.body || jsonb_build_object('status', o.status) END
-		FROM `+pgx.Identifier{schema, "mediafile"}.Sanitize()+` o`)
+	// The deployed reader's own statement and decode: the old key is the
+	// one it computed (clustarrlib.DecodeRow).
+	rows, err := conn.Query(ctx, `SELECT `+clustarrlib.ObjectSQL+` FROM `+pgx.Identifier{schema, "mediafile"}.Sanitize()+` o`)
 	if err != nil {
 		return nil, fmt.Errorf("read clustarr's files: %w", err)
 	}
@@ -138,8 +171,8 @@ func fileKeys(ctx context.Context, dsn, schema string) (map[string]plexproject.S
 		if err := rows.Scan(&body); err != nil {
 			return nil, err
 		}
-		u := &unstructured.Unstructured{}
-		if err := json.Unmarshal(body, &u.Object); err != nil {
+		u, err := clustarrlib.DecodeRow(body)
+		if err != nil {
 			return nil, fmt.Errorf("decode a file: %w", err)
 		}
 		o := clustarrobj.Of(u)

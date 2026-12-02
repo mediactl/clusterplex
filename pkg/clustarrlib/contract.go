@@ -3,11 +3,14 @@ package clustarrlib
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
@@ -581,4 +584,52 @@ func sanitize(name string) string {
 		}
 	}
 	return string(b)
+}
+
+// Verify holds the two readers to each other over every MediaFile and
+// Episode, at the cutover (after the conversion's checks, before cluster-
+// plex starts): the JSON tables under jsonSchema and library_v1 must give
+// each object, by uid, the same clustarrobj.Object as cluster-plex reads it
+// (clustarrobj.Differences). It answers each difference as "<kind> <uid>
+// <field>"; none is the bar.
+func Verify(ctx context.Context, pool *pgxpool.Pool, jsonSchema, namespace string) ([]string, error) {
+	var diffs []string
+	for _, k := range []struct{ kind, table string }{{"MediaFile", "mediafile"}, {"Episode", "episode"}} {
+		read := func(src *Source) (map[string]*unstructured.Unstructured, error) {
+			list, err := src.List(metav1.ListOptions{})
+			if err != nil {
+				return nil, err
+			}
+			out := map[string]*unstructured.Unstructured{}
+			for _, u := range list.(*unstructured.UnstructuredList).Items {
+				out[string(u.GetUID())] = u.DeepCopy()
+			}
+			return out, nil
+		}
+		fromJSON, err := read(&Source{Pool: pool, Kind: k.kind, Table: k.table, Schema: jsonSchema, Namespace: namespace})
+		if err != nil {
+			return nil, err
+		}
+		fromContract, err := read(&Source{Pool: pool, Kind: k.kind, Table: k.table, Contract: true, Namespace: namespace})
+		if err != nil {
+			return nil, err
+		}
+		for uid, j := range fromJSON {
+			c, ok := fromContract[uid]
+			if !ok {
+				diffs = append(diffs, k.kind+" "+uid+" missing from library_v1")
+				continue
+			}
+			for _, f := range clustarrobj.Differences(clustarrobj.Of(j), clustarrobj.Of(c)) {
+				diffs = append(diffs, k.kind+" "+uid+" "+f)
+			}
+		}
+		for uid := range fromContract {
+			if _, ok := fromJSON[uid]; !ok {
+				diffs = append(diffs, k.kind+" "+uid+" missing from the JSON tables")
+			}
+		}
+	}
+	sort.Strings(diffs)
+	return diffs, nil
 }

@@ -38,8 +38,11 @@ import (
 	"k8s.io/client-go/tools/cache"
 )
 
-// objectSQL is a row's object as one JSON document.
-const objectSQL = `CASE WHEN o.status IS NULL THEN o.body ELSE o.body || jsonb_build_object('status', o.status) END`
+// ObjectSQL is a JSON row's object as one JSON document (alias o): what
+// the reader decodes, and the cutover's seed-key bridge with it.
+const ObjectSQL = `CASE WHEN o.status IS NULL THEN o.body ELSE o.body || jsonb_build_object('status', o.status) END`
+
+const objectSQL = ObjectSQL
 
 // window is how many sequence numbers one read of the feed spans.
 const window = 1000
@@ -58,6 +61,9 @@ type Source struct {
 	Namespace string
 	// Poll is the fallback read of the feed; zero is DefaultPoll.
 	Poll time.Duration
+	// Schema is the JSON tables' schema; empty is library (the cutover's
+	// checks read library_json).
+	Schema string
 	// Contract reads clustarr's library_v1 views (its native storage) in
 	// place of the JSON tables: the same objects, marked so their seed
 	// key is the v2 form (contract.go).
@@ -70,12 +76,32 @@ type Source struct {
 var _ cache.ListerWatcher = (*Source)(nil)
 
 func (s *Source) object(body []byte, version int64) (*unstructured.Unstructured, error) {
-	u := &unstructured.Unstructured{}
-	if err := json.Unmarshal(body, &u.Object); err != nil {
+	u, err := DecodeRow(body)
+	if err != nil {
 		return nil, fmt.Errorf("clustarrlib: decode a %s: %w", s.Kind, err)
 	}
 	u.SetResourceVersion(strconv.FormatInt(version, 10))
 	return u, nil
+}
+
+// DecodeRow is a JSON row's object (ObjectSQL's document) as the reader
+// decodes it: the cutover's bridge computes the old seed key from exactly
+// this, so a key it stamps is the one the deployed reader computed.
+func DecodeRow(body []byte) (*unstructured.Unstructured, error) {
+	u := &unstructured.Unstructured{}
+	if err := json.Unmarshal(body, &u.Object); err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+// schema is the schema the JSON tables are in: library, or library_json
+// during the cutover's window.
+func (s *Source) schema() string {
+	if s.Schema != "" {
+		return s.Schema
+	}
+	return "library"
 }
 
 // List reads every object of the kind in one snapshot, with the kind's
@@ -102,10 +128,10 @@ func (s *Source) List(metav1.ListOptions) (runtime.Object, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var head int64
-	if err := tx.QueryRow(ctx, `SELECT seq FROM library.head WHERE kind = $1`, s.Kind).Scan(&head); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq FROM `+s.schema()+`.head WHERE kind = $1`, s.Kind).Scan(&head); err != nil {
 		return nil, fmt.Errorf("clustarrlib: list %s: %w", s.Kind, err)
 	}
-	query := `SELECT o.version, ` + objectSQL + ` FROM library.` + s.Table + ` o`
+	query := `SELECT o.version, ` + objectSQL + ` FROM ` + s.schema() + `.` + s.Table + ` o`
 	var args []any
 	if s.Namespace != "" {
 		query += ` WHERE o.namespace = $1`
@@ -160,16 +186,16 @@ func (s *Source) changes(ctx context.Context, cursor int64) ([]change, int64, er
 		return s.contractChanges(ctx, cursor)
 	}
 	rows, err := s.Pool.Query(ctx, `
-WITH h AS (SELECT seq, floor FROM library.head WHERE kind = $1),
+WITH h AS (SELECT seq, floor FROM `+s.schema()+`.head WHERE kind = $1),
 w AS (
 	SELECT DISTINCT ON (namespace, name) seq, namespace, name, op, body
-	FROM library.change
+	FROM `+s.schema()+`.change
 	WHERE kind = $1 AND seq > $2 AND seq <= $2 + $3 AND ($4 = '' OR namespace = $4)
 	ORDER BY namespace, name, seq DESC
 )
 SELECT h.seq, h.floor, w.seq, w.op::text, w.body, o.version, `+objectSQL+`
 FROM h LEFT JOIN w ON true
-LEFT JOIN library.`+s.Table+` o ON o.namespace = w.namespace AND o.name = w.name
+LEFT JOIN `+s.schema()+`.`+s.Table+` o ON o.namespace = w.namespace AND o.name = w.name
 ORDER BY w.seq`, s.Kind, cursor, window, s.Namespace)
 	if err != nil {
 		return nil, 0, fmt.Errorf("clustarrlib: read the %s feed: %w", s.Kind, err)
@@ -317,11 +343,11 @@ func (w *watcher) sendInitial(ctx context.Context) (int64, bool) {
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var head int64
-	if err := tx.QueryRow(ctx, `SELECT seq FROM library.head WHERE kind = $1`, s.Kind).Scan(&head); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT seq FROM `+s.schema()+`.head WHERE kind = $1`, s.Kind).Scan(&head); err != nil {
 		w.fail(ctx, fmt.Errorf("clustarrlib: list %s: %w", s.Kind, err))
 		return 0, false
 	}
-	query := `SELECT o.version, ` + objectSQL + ` FROM library.` + s.Table + ` o`
+	query := `SELECT o.version, ` + objectSQL + ` FROM ` + s.schema() + `.` + s.Table + ` o`
 	var args []any
 	if s.Namespace != "" {
 		query += ` WHERE o.namespace = $1`

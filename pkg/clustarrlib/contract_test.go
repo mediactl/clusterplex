@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -323,8 +324,12 @@ func TestTwoKindsShareTwoConnections(t *testing.T) {
 // in every field cluster-plex reads after Of(): the probe, markers and
 // sidecars as the seeder decodes them (SeedInput), the seed key the v2 key
 // of the JSON read.
-func TestBothReadersGiveTheSameObject(t *testing.T) {
-	pool := contractDB(t)
+// readerTwins writes a full and a sparse file and episode as clustarr's
+// native storage holds them, and answers their JSON twins by name: the same
+// objects as the JSON tables hold them, the full ones with fields the
+// contract does not carry.
+func readerTwins(t *testing.T, pool *pgxpool.Pool) map[string]*unstructured.Unstructured {
+	t.Helper()
 	ctx := context.Background()
 	insertFile(t, pool, 0, 1, true, 0)
 	insertFile(t, pool, 1, 2, false, 0)
@@ -351,6 +356,12 @@ func TestBothReadersGiveTheSameObject(t *testing.T) {
 		"e-sparse": {Object: map[string]any{"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "Episode", "metadata": meta("e-sparse", uidOf(11), 4),
 			"spec": map[string]any{"seriesRef": "show", "seasonNumber": int64(1), "episodeNumber": int64(3)}}},
 	}
+	return twins
+}
+
+func TestBothReadersGiveTheSameObject(t *testing.T) {
+	pool := contractDB(t)
+	twins := readerTwins(t, pool)
 	read := map[string]*unstructured.Unstructured{}
 	for _, src := range []*Source{
 		{Pool: pool, Kind: "MediaFile", Table: "mediafile", Contract: true},
@@ -377,4 +388,48 @@ func TestBothReadersGiveTheSameObject(t *testing.T) {
 		}
 		assert.Equal(t, fromJSON, fromContract, "%s: every other field", name)
 	}
+}
+
+// TestVerifyHoldsTheReadersToEachOther: the cutover's check finds no
+// difference between the JSON tables and library_v1 over the same objects,
+// and names one by uid and field -- a changed edition, a row missing from
+// either side.
+func TestVerifyHoldsTheReadersToEachOther(t *testing.T) {
+	pool := contractDB(t)
+	ctx := context.Background()
+	twins := readerTwins(t, pool)
+	_, err := pool.Exec(ctx, `CREATE SCHEMA library_json;
+CREATE TABLE library_json.head (kind text PRIMARY KEY, seq bigint NOT NULL DEFAULT 0, floor bigint NOT NULL DEFAULT 0);
+CREATE TABLE library_json.mediafile (namespace text, name text, version bigint, body jsonb, status jsonb, managed jsonb, PRIMARY KEY (namespace, name));
+CREATE TABLE library_json.episode (namespace text, name text, version bigint, body jsonb, status jsonb, managed jsonb, PRIMARY KEY (namespace, name));
+INSERT INTO library_json.head VALUES ('MediaFile', 2, 0), ('Episode', 4, 0);`)
+	require.NoError(t, err)
+	for _, u := range twins {
+		body := u.DeepCopy()
+		status := body.Object["status"]
+		delete(body.Object, "status")
+		rawBody, err := json.Marshal(body.Object)
+		require.NoError(t, err)
+		var rawStatus any
+		if status != nil {
+			b, err := json.Marshal(status)
+			require.NoError(t, err)
+			rawStatus = string(b)
+		}
+		_, err = pool.Exec(ctx, `INSERT INTO library_json.`+map[string]string{"MediaFile": "mediafile", "Episode": "episode"}[u.GetKind()]+
+			` (namespace, name, version, body, status, managed) VALUES ('media', $1, $2, $3::jsonb, $4::jsonb, '[]')`,
+			u.GetName(), u.GetResourceVersion(), string(rawBody), rawStatus)
+		require.NoError(t, err)
+	}
+	diffs, err := Verify(ctx, pool, "library_json", "")
+	require.NoError(t, err)
+	assert.Empty(t, diffs)
+
+	_, err = pool.Exec(ctx, `UPDATE library_json.mediafile SET body = jsonb_set(body, '{spec,edition}', '"Theatrical"') WHERE name = 'f-0'`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `DELETE FROM library_json.episode WHERE name = 'e-sparse'`)
+	require.NoError(t, err)
+	diffs, err = Verify(ctx, pool, "library_json", "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Episode " + uidOf(11) + " missing from the JSON tables", "MediaFile " + uidOf(0) + " Edition"}, diffs)
 }
