@@ -5,9 +5,9 @@
 // key each row was stamped with today and the v2 key a library_v1 read
 // gives; then, in Plex's database, a row whose stored key is its file's
 // current old key takes the v2 key, and every other row is left for the
-// reconcile to seed. The old keys of the rows it stamps are saved to a file:
-// a rollback of cluster-plex to the old reader restores them, or seeds
-// again. It writes only with -write.
+// reconcile to seed. The keys of the rows it stamps are saved to a file:
+// for a rollback of cluster-plex to the old reader, -restore puts the old
+// ones back where a row still holds the v2 key. It writes only with -write.
 package main
 
 import (
@@ -32,9 +32,17 @@ func main() {
 		plexDSN     = flag.String("plex-dsn", os.Getenv("PLEX_DSN"), "Plex's database, its search_path at Plex's schema")
 		out         = flag.String("old-keys", "seedkeys-old.json", "where the stamped rows' old keys are saved")
 		write       = flag.Bool("write", false, "stamp the rows; without it, count only")
+		restore     = flag.String("restore", "", "undo a bridge for a rollback: put back the old keys this file (the bridge's -old-keys) holds, where a row still holds the v2 key it was given")
 	)
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if *restore != "" {
+		if err := undo(context.Background(), log, *plexDSN, *restore, *write); err != nil {
+			log.Error("the restore failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(context.Background(), log, *clustarrDSN, *schema, *plexDSN, *out, *write); err != nil {
 		log.Error("the bridge failed", "err", err)
 		os.Exit(1)
@@ -61,7 +69,7 @@ func run(ctx context.Context, log *slog.Logger, clustarrDSN, schema, plexDSN, ou
 	if err != nil {
 		return err
 	}
-	saved, err := json.Marshal(rep.Old)
+	saved, err := json.Marshal(rep.Keys)
 	if err != nil {
 		return err
 	}
@@ -74,6 +82,39 @@ func run(ctx context.Context, log *slog.Logger, clustarrDSN, schema, plexDSN, ou
 		}
 	}
 	log.Info("the bridge", "write", write, "rows", rep.Rows, "stamped", rep.Stamped, "stale", rep.Stale, "unknown", rep.Unknown, "oldKeys", out)
+	return nil
+}
+
+// undo puts back the old keys a bridge saved, compare-then-write.
+func undo(ctx context.Context, log *slog.Logger, plexDSN, file string, write bool) error {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	keys := map[int64]plexproject.SeedKeys{}
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return fmt.Errorf("read %s: %w", file, err)
+	}
+	plex, err := pgx.Connect(ctx, plexDSN)
+	if err != nil {
+		return fmt.Errorf("connect to Plex's database: %w", err)
+	}
+	defer func() { _ = plex.Close(ctx) }()
+	tx, err := plex.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rep, err := plexproject.RestoreSeedKeys(ctx, tx, keys, write)
+	if err != nil {
+		return err
+	}
+	if write {
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	log.Info("the restore", "write", write, "restored", rep.Restored, "moved", rep.Moved)
 	return nil
 }
 

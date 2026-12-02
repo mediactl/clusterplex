@@ -1,11 +1,14 @@
 package clustarrobj
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/mediactl/clusterplex/pkg/plexseed"
 )
 
 // seedFile is a MediaFile as the JSON tables hold it (contract false) --
@@ -73,4 +76,34 @@ func TestTheV2SeedKeyIsTheSameFromEitherStore(t *testing.T) {
 	moved := seedFile(true)
 	moved.Object["status"].(map[string]any)["probeHash"] = "p2"
 	assert.NotEqual(t, fromContract.SeedKey, Of(moved).SeedKey)
+}
+
+// TestTheV2SeedKeyCarriesEveryFieldTheSeederReads: the v2 key names the
+// seeder's fields by hand, and library_v1 carries them by hand: a field
+// plexseed's mirror types gain fails here until the encoder (SeedKeyV2) and
+// clustarr's contract (its v1.sql) both carry it -- else a file whose new
+// field changes is never seeded again.
+func TestTheV2SeedKeyCarriesEveryFieldTheSeederReads(t *testing.T) {
+	encoded := map[reflect.Type][]string{
+		reflect.TypeOf(plexseed.Input{}): {"Path", "SizeBytes", "ProbeHash", "Probe", "Markers", "Sidecars",
+			// not the file's: the item's language and the file's own boxes
+			"OriginalLanguage", "FastStart"},
+		reflect.TypeOf(plexseed.Probe{}): {"Container", "VideoCodec", "VideoProfile", "PixelFormat", "VideoBitDepth", "Width",
+			"Height", "FpsMilli", "VideoBitrateKbps", "RuntimeMillis", "Audio", "Subtitles", "HDR"},
+		reflect.TypeOf(plexseed.Audio{}):    {"Index", "Codec", "Profile", "Language", "Title", "Channels", "ChannelLayout", "BitrateKbps", "Default", "Commentary"},
+		reflect.TypeOf(plexseed.Subtitle{}): {"Index", "Codec", "Language", "Title", "Forced", "HearingImpaired", "Bitmap"},
+		reflect.TypeOf(plexseed.Markers{}):  {"Result", "Segments", "Analysis"},
+		reflect.TypeOf(plexseed.Segment{}):  {"Kind", "StartMs", "EndMs", "Source", "Confidence"},
+		reflect.TypeOf(plexseed.Analysis{}): {"Result"},
+		reflect.TypeOf(plexseed.Sidecar{}):  {"Name", "Language", "Forced", "HI"},
+	}
+	for typ, want := range encoded {
+		var got []string
+		for i := range typ.NumField() {
+			if f := typ.Field(i); f.IsExported() {
+				got = append(got, f.Name)
+			}
+		}
+		assert.ElementsMatch(t, want, got, "%s: a field the v2 key and library_v1 do not carry", typ.Name())
+	}
 }

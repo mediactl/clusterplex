@@ -316,3 +316,65 @@ func TestTwoKindsShareTwoConnections(t *testing.T) {
 	}
 	assert.LessOrEqual(t, pool.Stat().TotalConns(), int32(2))
 }
+
+// TestBothReadersGiveTheSameObject: a file and an episode read through
+// library_v1 and read from the JSON tables -- full, with fields the
+// contract does not carry, and sparse -- become the same clustarrobj.Object
+// in every field cluster-plex reads after Of(): the probe, markers and
+// sidecars as the seeder decodes them (SeedInput), the seed key the v2 key
+// of the JSON read.
+func TestBothReadersGiveTheSameObject(t *testing.T) {
+	pool := contractDB(t)
+	ctx := context.Background()
+	insertFile(t, pool, 0, 1, true, 0)
+	insertFile(t, pool, 1, 2, false, 0)
+	_, err := pool.Exec(ctx, `INSERT INTO library.episode (uid, namespace, name, version, creation_timestamp, spec, spec_series_ref, spec_season_number, spec_episode_number,
+		status, status_plex_id, status_title, status_overview, status_air_date, status_phase)
+		VALUES ($1, 'media', 'e-full', 3, '2026-11-01T00:00:00Z', true, 'show', 1, 2, true, '4242', 'Pilot', 'It begins.', '2026-01-02T00:00:00Z', 'Imported'),
+		       ($2, 'media', 'e-sparse', 4, '2026-11-01T00:00:00Z', true, 'show', 1, 3, NULL, NULL, NULL, NULL, NULL, NULL)`, uidOf(10), uidOf(11))
+	require.NoError(t, err)
+	setHead(t, pool, "MediaFile", 2, 0)
+	setHead(t, pool, "Episode", 4, 0)
+
+	meta := func(name, uid string, version int) map[string]any {
+		return map[string]any{"name": name, "namespace": "media", "uid": uid, "resourceVersion": fmt.Sprint(version), "creationTimestamp": "2026-11-01T00:00:00Z"}
+	}
+	full := fullFile(0)
+	full.Object["metadata"] = meta("f-0", uidOf(0), 1)
+	twins := map[string]*unstructured.Unstructured{
+		"f-0": full,
+		"f-1": {Object: map[string]any{"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "MediaFile", "metadata": meta("f-1", uidOf(1), 2),
+			"spec": map[string]any{"path": "/data/m/1.mkv", "sizeBytes": int64(7)}}},
+		"e-full": {Object: map[string]any{"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "Episode", "metadata": meta("e-full", uidOf(10), 3),
+			"spec":   map[string]any{"seriesRef": "show", "seasonNumber": int64(1), "episodeNumber": int64(2), "monitored": true},
+			"status": map[string]any{"plexID": "4242", "title": "Pilot", "overview": "It begins.", "airDate": "2026-01-02T00:00:00Z", "phase": "Imported"}}},
+		"e-sparse": {Object: map[string]any{"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "Episode", "metadata": meta("e-sparse", uidOf(11), 4),
+			"spec": map[string]any{"seriesRef": "show", "seasonNumber": int64(1), "episodeNumber": int64(3)}}},
+	}
+	read := map[string]*unstructured.Unstructured{}
+	for _, src := range []*Source{
+		{Pool: pool, Kind: "MediaFile", Table: "mediafile", Contract: true},
+		{Pool: pool, Kind: "Episode", Table: "episode", Contract: true},
+	} {
+		got, err := src.List(metav1.ListOptions{})
+		require.NoError(t, err)
+		for _, u := range got.(*unstructured.UnstructuredList).Items {
+			read[u.GetName()] = u.DeepCopy()
+		}
+	}
+	require.Len(t, read, len(twins))
+	for name, twin := range twins {
+		fromContract, fromJSON := clustarrobj.Of(read[name]), clustarrobj.Of(twin)
+		if twin.GetKind() == "MediaFile" {
+			assert.Equal(t, clustarrobj.SeedKeyV2(fromJSON), fromContract.SeedKey, "%s: the seed key", name)
+			inC, okC := fromContract.SeedInput()
+			inJ, okJ := fromJSON.SeedInput()
+			assert.Equal(t, okJ, okC, name)
+			assert.Equal(t, inJ, inC, "%s: what the seeder reads", name)
+		}
+		for _, o := range []*clustarrobj.Object{fromContract, fromJSON} {
+			o.SeedKey, o.Probe, o.Markers, o.Sidecars = "", nil, nil, nil
+		}
+		assert.Equal(t, fromJSON, fromContract, "%s: every other field", name)
+	}
+}
