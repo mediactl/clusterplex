@@ -47,7 +47,6 @@ import (
 	plexroute "github.com/mediactl/clusterplex/pkg/plex/route"
 	"github.com/mediactl/clusterplex/pkg/plex/servertoken"
 	"github.com/mediactl/clusterplex/pkg/plexcert"
-	"github.com/mediactl/clusterplex/pkg/plexextras"
 	"github.com/mediactl/clusterplex/pkg/plexhubs"
 	"github.com/mediactl/clusterplex/pkg/plexscan"
 	"github.com/mediactl/clusterplex/pkg/plexsession"
@@ -77,9 +76,6 @@ type Manager struct {
 	reconciler sectionReconciler
 	tokenValid func(ctx context.Context, token string) bool
 	keysCache
-	// extras keeps what a pusher told the items route and writes it onto
-	// Plex's rows (pkg/plexextras); nil without a library database.
-	extras itemExtras
 
 	sup       *Supervisor
 	publisher *plexroute.Publisher
@@ -265,7 +261,6 @@ func run() int {
 		K8sClient:  k8sClient,
 		DB:         &plexdb.DB{Querier: pool},
 		pool:       pool,
-		extras:     &plexextras.Store{DB: pool},
 		isStarting: true,
 	}
 	if cfg.Clustarr.Enabled || cfg.LiveTV.Enabled {

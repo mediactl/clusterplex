@@ -27,9 +27,10 @@ type recordingProjector struct {
 	deleted    []deleted
 	reconciled []reconciled
 	swept      []swept
-	posters    map[int64]int // by section, poster passes run
-	extras     recordingExtras
-	events     []string // "apply:<uid>" and "delete:<uid>", in order
+	ratings    map[int64]map[string]plexproject.Rating // by section, as last given
+	ratingRuns map[int64]int                           // by section, ratings passes run
+	posters    map[int64]int                           // by section, poster passes run
+	events     []string                                // "apply:<uid>" and "delete:<uid>", in order
 	refresher  plexproject.Refresher
 }
 
@@ -37,47 +38,6 @@ func (r *recordingProjector) Events() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.events...)
-}
-
-// recordingExtras stands in for plexextras.Store: it records the sections
-// the pass applied and the rows put back after a refresh.
-type recordingExtras struct {
-	mu       sync.Mutex
-	sections map[int64]int
-	rows     []appliedRow
-}
-
-type appliedRow struct{ section, item int64 }
-
-func (e *recordingExtras) ApplySection(_ context.Context, section int64) (int64, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.sections == nil {
-		e.sections = map[int64]int{}
-	}
-	e.sections[section]++
-	return 0, nil
-}
-
-func (e *recordingExtras) ApplyRow(_ context.Context, section, item int64) (int64, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.rows = append(e.rows, appliedRow{section, item})
-	return 1, nil
-}
-
-// Sections is how many passes each section has had.
-func (e *recordingExtras) Sections() map[int64]int {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return maps.Clone(e.sections)
-}
-
-// Rows are the rows put back after a refresh, in order.
-func (e *recordingExtras) Rows() []appliedRow {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return append([]appliedRow(nil), e.rows...)
 }
 
 type applied struct {
@@ -134,6 +94,27 @@ func (r *recordingProjector) Sweep(_ context.Context, section int64, scope plexp
 	return plexproject.SweepOutcome{}, nil
 }
 
+func (r *recordingProjector) ReconcileRatings(_ context.Context, section int64, want map[string]plexproject.Rating) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ratings == nil {
+		r.ratings = map[int64]map[string]plexproject.Rating{}
+	}
+	r.ratings[section] = maps.Clone(want)
+	if r.ratingRuns == nil {
+		r.ratingRuns = map[int64]int{}
+	}
+	r.ratingRuns[section]++
+	return 0, nil
+}
+
+// RatingPasses is how many ratings passes the section has had.
+func (r *recordingProjector) RatingPasses(section int64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ratingRuns[section]
+}
+
 func (r *recordingProjector) ReconcilePosters(_ context.Context, section int64) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -149,6 +130,13 @@ func (r *recordingProjector) PosterPasses(section int64) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.posters[section]
+}
+
+// Ratings are the ratings last given for the section, nil before any.
+func (r *recordingProjector) Ratings(section int64) map[string]plexproject.Rating {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.ratings[section])
 }
 
 func (r *recordingProjector) Swept() []swept {
@@ -209,11 +197,10 @@ func withProjection(rp *recordingProjector, resync time.Duration) func(*clustarr
 func withProjectionOf(rp *recordingProjector, resync time.Duration, sections *sectionsOf) func(*clustarrwatch.Watcher) {
 	return func(w *clustarrwatch.Watcher) {
 		w.Projection = rp
-		w.Extras = &rp.extras
 		w.Sections = sections.get
 		w.TVProvider = "tv.plex.agents.custom.clustarr.tv"
 		w.SeedResync = resync
-		w.ExtrasResync = 20 * time.Millisecond
+		w.RatingsResync = 20 * time.Millisecond
 		rp.refresher = w
 	}
 }
@@ -356,21 +343,37 @@ func TestTheResyncReconcilesEveryProvisionedSection(t *testing.T) {
 	require.Empty(t, rp.Applied(), "the initial list is the reconcile's, not applied file by file")
 }
 
-// What a pusher told cluster-plex of an item is held onto every provisioned
-// section's rows by a pass of its own, soon after the watch has synced and
-// without any file changing: the backstop under the refresh hook, since
-// Plex erases an item's ratings at each refresh (plexextras).
-func TestTheExtrasPassAppliesEveryProvisionedSection(t *testing.T) {
-	rp, _, _, _ := startProjecting(t, time.Hour, movie("m1", "Heat"))
-	require.Eventually(t, func() bool { return rp.extras.Sections()[1] > 0 }, 5*time.Second, 10*time.Millisecond)
-	require.Empty(t, rp.extras.Rows(), "no item was refreshed: the pass names no row")
+// The ratings Plex sorts by are given to every provisioned section for
+// every Movie and Series, under the guid its row carries and the one it may
+// still carry, soon after the watch has synced and without any file
+// changing: Plex keeps none of a provider's on an item's row and erases
+// them at each refresh (plexproject.Rating). An item with no rating is
+// given as none, so a row is held there.
+func TestTheRatingsPassGivesEverySectionItsItemsRatings(t *testing.T) {
+	rated := movie("m1", "Heat")
+	require.NoError(t, unstructured.SetNestedSlice(rated.Object, []any{
+		map[string]any{"source": "imdb", "valueCentis": int64(830)},
+		map[string]any{"source": "rottenTomatoesCritic", "valueCentis": int64(8700)},
+	}, "status", "metadata", "ratings"))
+	require.NoError(t, unstructured.SetNestedField(rated.Object, "5d77plex", "status", "metadata", "externalIDs", "plex"))
+	rp, _, _, dyn := startProjecting(t, time.Hour, rated)
+	dyn.add(t, clustarrwatch.Series, series("show", "", nil))
+
+	var got map[string]plexproject.Rating
+	require.Eventually(t, func() bool { got = rp.Ratings(1); return len(got) == 3 }, 5*time.Second, 10*time.Millisecond)
+	want := plexproject.Rating{Critic: 87, Audience: 83}
+	require.Equal(t, want, got["plex://movie/5d77plex"], "the guid its row is keyed by")
+	require.Equal(t, want, got["tv.plex.agents.custom.clustarr.movies://movie/m1"], "and the one it carried before its Plex id was known")
+	unrated, ok := got["tv.plex.agents.custom.clustarr.tv://show/uid-show"]
+	require.True(t, ok, "a series without a rating is given too: %v", got)
+	require.Zero(t, unrated)
 }
 
 // Each provisioned section's rows stuck on a match result's thumb are put
-// right with the extras, soon after the watch has synced and without any
+// right with the ratings, soon after the watch has synced and without any
 // file changing (plexproject.ReconcilePosters): nothing Plex does later
 // frees such a row.
-func TestThePosterPassRunsForEverySectionWithTheExtras(t *testing.T) {
+func TestThePosterPassRunsForEverySectionWithTheRatings(t *testing.T) {
 	rp, _, _, _ := startProjecting(t, time.Hour, movie("m1", "Heat"))
 	require.Eventually(t, func() bool { return rp.PosterPasses(1) > 0 }, 5*time.Second, 10*time.Millisecond)
 }

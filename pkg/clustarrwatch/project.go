@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/mediactl/clusterplex/pkg/clustarrobj"
 	plexapi "github.com/mediactl/clusterplex/pkg/plex/api"
 	"github.com/mediactl/clusterplex/pkg/plexproject"
@@ -24,24 +26,12 @@ type Projection interface {
 	// Sweep takes the files that are gone off a section's items (or a
 	// folder's, or one item's and those under it).
 	Sweep(ctx context.Context, section int64, scope plexproject.SweepScope) (plexproject.SweepOutcome, error)
+	// ReconcileRatings writes the ratings Plex sorts by onto a section's
+	// movies and shows, by guid.
+	ReconcileRatings(ctx context.Context, section int64, want map[string]plexproject.Rating) (int64, error)
 	// ReconcilePosters has a section's movies and shows that Plex left on
 	// their match result's thumb take the poster they have downloaded.
 	ReconcilePosters(ctx context.Context, section int64) (int64, error)
-}
-
-// Extras is what the watcher needs of plexextras.Store: what a pusher told
-// cluster-plex of an item that no metadata agent can set (today the two
-// ratings Plex sorts by), written onto the rows it belongs on. PMS keeps
-// none of a provider's ratings on an item's row and erases what is there
-// at each refresh of the item, so the watcher puts them back when Plex
-// reports the refresh finished (flushSweeps) and holds every section to
-// them in a pass of its own (resyncExtras).
-type Extras interface {
-	// ApplySection writes every row of the section a stored item names,
-	// where it differs, and reports how many it wrote.
-	ApplySection(ctx context.Context, section int64) (int64, error)
-	// ApplyRow does the same for one row, by its metadata_items id.
-	ApplyRow(ctx context.Context, section, item int64) (int64, error)
 }
 
 // SectionIDs are a provisioned section's database ids: library_sections.id
@@ -393,46 +383,96 @@ func (w *Watcher) resyncProjection(ctx context.Context) bool {
 	return true
 }
 
-// resyncExtras holds every provisioned section's rows to the extras a
-// pusher told cluster-plex (Extras): the first tick after the informers
-// sync, then every ExtrasResync. It is the backstop under the two moments
-// that matter -- a push is applied as it is stored, and an item Plex
-// refreshed is put right when Plex reports it (flushSweeps) -- for a
-// refresh whose report was missed, and for the pod that was not the one
-// told. A pass that finds every row as it should be writes nothing. It
-// reports whether there were sections, so an empty set does not count as a
-// pass done.
-func (w *Watcher) resyncExtras(ctx context.Context) bool {
+// resyncRatings writes the ratings Plex sorts by onto every provisioned
+// section's movies and shows, from the cached Movies and Series: the first
+// tick after the informers sync, then every RatingsResync. PMS keeps none
+// of a provider's on an item's row and erases what is there at each refresh
+// of the item (plexproject.Rating), so this runs far more often than the
+// whole-section reconcile; a pass that finds nothing changed writes
+// nothing. Every section is given every item: a row is found by its guid,
+// and a movie's guid names no show. It reports whether there were sections,
+// so an empty set does not count as a pass done.
+func (w *Watcher) resyncRatings(ctx context.Context) bool {
 	if w.Sections == nil || len(w.Sections()) == 0 {
 		return false
 	}
+	want := w.ratingsWanted()
 	for key, ids := range w.Sections() {
-		if w.Extras == nil {
-			break
-		}
-		n, err := w.Extras.ApplySection(ctx, ids.Section)
-		if err != nil {
-			inc(w.Counters.SeedErrors)
-			w.Logger.Warn("extras: the pass over a section", "section", key, "err", err)
-			continue
-		}
-		if n > 0 {
-			if w.Counters.ExtrasApplied != nil {
-				w.Counters.ExtrasApplied("pass", n)
-			}
-			w.Logger.Info("extras: rows the pass put right", "section", key, "rows", n)
-		}
+		w.reconcileRatings(ctx, key, ids.Section, want)
 	}
 	w.resyncPosters(ctx)
 	return true
 }
 
+// ratingsWanted is every cached Movie's and Series' ratings by the guids a
+// row of it may carry (plexproject.AddRatings). Every section is given
+// every item: a row is found by its guid, and a movie's guid names no show.
+func (w *Watcher) ratingsWanted() map[string]plexproject.Rating {
+	want := map[string]plexproject.Rating{}
+	for _, it := range []struct {
+		gvr      schema.GroupVersionResource
+		t        plexproject.ItemType
+		provider string
+	}{
+		{Movies, plexproject.TypeMovie, w.MovieProvider},
+		{Series, plexproject.TypeShow, w.TVProvider},
+	} {
+		st := w.items[it.gvr]
+		if st == nil || it.provider == "" {
+			continue
+		}
+		for _, obj := range st.List() {
+			if o, ok := clustarrobj.AsObject(obj); ok {
+				plexproject.AddRatings(want, o.WithoutSharedPlexIDs(w.PlexIDShared), it.t, it.provider)
+			}
+		}
+	}
+	return want
+}
+
+// reconcileRatings writes one section's ratings, on the section's lock as
+// everything the projection writes to one section is (sectionLock). One
+// statement, which writes only the rows that differ.
+func (w *Watcher) reconcileRatings(ctx context.Context, key string, section int64, want map[string]plexproject.Rating) {
+	lock := w.sectionLock(key)
+	lock.Lock()
+	n, err := w.Projection.ReconcileRatings(ctx, section, want)
+	lock.Unlock()
+	if err != nil {
+		inc(w.Counters.SeedErrors)
+		w.Logger.Warn("projection: ratings", "section", key, "err", err)
+		return
+	}
+	if n > 0 {
+		w.Logger.Info("projection: ratings written", "section", key, "rows", n)
+	}
+}
+
+// putBackAfterRefresh writes again what Plex's refresh of an item erased or
+// left wrong in the sections with an item Plex has just finished with
+// (flushSweeps), by section key: the ratings Plex sorts by, which PMS sets
+// to NULL at every metadata refresh of an item, and the poster a row stuck
+// on its match result's thumb has now downloaded. The same two statements
+// as the pass (resyncRatings), run for those sections now: a refreshed
+// item's ratings are back within the sweep's delay of the refresh, where
+// they waited for the next pass, up to RatingsResync (owner, 2026-12-02:
+// "push non metadata agent data to our Plex items on refresh").
+func (w *Watcher) putBackAfterRefresh(ctx context.Context, sections map[string]int64) {
+	if len(sections) == 0 {
+		return
+	}
+	want := w.ratingsWanted()
+	for key, section := range sections {
+		w.reconcileRatings(ctx, key, section, want)
+		w.reconcilePosters(ctx, key, section)
+	}
+}
+
 // resyncPosters has every provisioned section's rows that Plex left on
 // their match result's thumb take the poster they have downloaded
-// (plexproject.ReconcilePosters). It rides the extras pass, and a section
-// with an item Plex has just refreshed is given it at once (flushSweeps):
-// a row is stuck from its match on and nothing Plex does later frees it,
-// so the refresh that downloaded the poster is when it can be put right.
+// (plexproject.ReconcilePosters). It rides the ratings pass: a row is stuck
+// from its match on and nothing Plex does later frees it, so the next pass
+// after a match is when it is put right.
 func (w *Watcher) resyncPosters(ctx context.Context) {
 	for key, ids := range w.Sections() {
 		w.reconcilePosters(ctx, key, ids.Section)

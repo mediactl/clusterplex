@@ -60,15 +60,6 @@ type Metrics struct {
 	// files that are gone (pkg/plexproject.Sweep), by action: removed,
 	// revived, or projected (clustarr names a file that is not there).
 	ProjectionMissingFiles *prometheus.CounterVec
-	// ItemsTold counts the items a pusher told the items route
-	// (pkg/plexextras), by outcome: stored (new or changed), unchanged
-	// (already held as told) or deleted.
-	ItemsTold *prometheus.CounterVec
-	// ItemExtrasApplied counts the rows of Plex the pushed extras were
-	// written onto, by what asked: told (a push), refresh (Plex finished
-	// refreshing the item, which erases them) or pass (the watcher's
-	// backstop, which should find little once the other two work).
-	ItemExtrasApplied *prometheus.CounterVec
 	// LiveTVStaleGrabsEnded counts the Live TV grabs this pod ended because
 	// no player watched them (pkg/plex/livetv.StaleGrabs).
 	LiveTVStaleGrabsEnded prometheus.Counter
@@ -151,14 +142,6 @@ func InitTelemetry() (trace.Tracer, *Metrics) {
 			Name: "clusterplex_projection_missing_files_total",
 			Help: "Gone files the projection's sweeps found, by action: removed (a row Plex scanned, taken off its item), revived (its file came back) or projected (a clustarr MediaFile naming a file that is not there, left)",
 		}, []string{"action"}),
-		ItemsTold: promauto.NewCounterVec(prometheus.CounterOpts{
-			Name: "clusterplex_items_told_total",
-			Help: "Items a pusher told the items route, by outcome: stored (new or changed), unchanged (already held as told) or deleted",
-		}, []string{"outcome"}),
-		ItemExtrasApplied: promauto.NewCounterVec(prometheus.CounterOpts{
-			Name: "clusterplex_item_extras_applied_total",
-			Help: "Rows of Plex the pushed item extras were written onto, by what asked: told (a push), refresh (Plex finished refreshing the item) or pass (the watcher's backstop)",
-		}, []string{"trigger"}),
 		LiveTVStaleGrabsEnded: promauto.NewCounter(prometheus.CounterOpts{
 			Name: "clusterplex_livetv_stale_grabs_ended_total",
 			Help: "Live TV grabs ended because no player watched them for plex.liveTV.staleGrabAfter: each held one of the device's tuners",

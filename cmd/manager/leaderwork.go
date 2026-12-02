@@ -264,15 +264,6 @@ func (m *Manager) watchClustarr(ctx context.Context) {
 			// wait for, and every section is Plex's.
 			w.Sections = m.provisionedSections
 		}
-		if m.extras != nil {
-			// What a pusher told the items route of an item no metadata
-			// agent can set, put back when Plex has refreshed the item
-			// (the 2026-12-02 pushed-item-extras design).
-			w.Extras = m.extras
-			w.Counters.ExtrasApplied = func(trigger string, n int64) {
-				m.Metrics.ItemExtrasApplied.WithLabelValues(trigger).Add(float64(n))
-			}
-		}
 		w.Counters.Seeded = func() { m.Metrics.SeedFiles.WithLabelValues("seeded").Inc() }
 		w.Counters.SeedUnmatched = func() { m.Metrics.SeedFiles.WithLabelValues("unmatched").Inc() }
 		w.Counters.SeedErrors = func() { m.Metrics.SeedFiles.WithLabelValues("error").Inc() }

@@ -39,8 +39,8 @@ const (
 // left: the two columns. A row whose poster field the user locked, one
 // with no downloaded poster, and one with several are left alone.
 //
-// It is run with the pushed extras (the watcher's ExtrasResync) and for a
-// section with an item Plex has just refreshed: a row is stuck from its
+// It is run with the ratings (the watcher's RatingsResync, and at once for
+// a section with an item Plex has just refreshed): a row is stuck from its
 // match on, and nothing PMS does later frees it.
 func (p *Projector) ReconcilePosters(ctx context.Context, section int64) (int64, error) {
 	tx, err := p.DB.Begin(ctx)
