@@ -742,6 +742,51 @@ hermetic. The nftables blocklist is only covered by `make test-netns`.
   whole-section reconcile; what it asked is in memory, so a restart asks
   once more. Not seen on a cluster: the tests are the watcher's, over a fake
   client, and the projector's against PostgreSQL.
+- **Where the Plex pod's CPU and memory go, measured on talos 2026-12-02**
+  (plex-0 up 4.2 days, 1 pod, ed3f8ca; cgroup `cpu.stat` and `/proc` read
+  from the node with `talosctl`, since the pod has no shell). CPU, 93
+  millicores on average: PMS 81, the manager 10, the plug-in host and tuner
+  under 1. Memory, 665 MB anonymous: the manager 441 (190-210 MiB live
+  heap, 130 of it the clustarr caches `source: push` removes), PMS 173
+  (musl's allocator in 1,183 small maps; nothing to set), plus about
+  400 MB of page cache from transcode segments, which is why
+  `memory.events` counts `max` and never `oom`.
+  - **84% of PMS's CPU is its own purge of a guide the managers build.**
+    Every five minutes after the last one ended, PMS's `EPG[xmltv]: Purging
+    N airings which completed in the past` (a debug line) loads and
+    "destroys" every airing that ended over three hours ago (N was exactly
+    the guide's `media_items` with `ends_at <= now - 3h`), one small query
+    at a time, on its generic thread pool: 28 CPU-seconds for 2,530 airings
+    on a Pi 5, and about 8 more in PostgreSQL. The shim **holds** the
+    deletes (the guide's writer is the managers' build), PMS is told they
+    ran, so nothing is deleted and the next purge finds the same airings
+    and the 500 an hour that ended since: the cost climbs from nothing at a
+    build to the next build. Not fixed. Two ways, neither run on a rig yet:
+    stop holding PMS's writes on a built XMLTV guide if the purge is all it
+    writes there (its loads go to a `-loading` file whose swap is refused),
+    or have the guide's writer delete what ended over three hours ago
+    itself, as PMS would (the rows and counts PMS changes when it destroys
+    an airing have to be read off a PMS that writes its own guide first).
+    How it was found: no request and no log line at info; `/proc/<pid>/task`
+    showed the time on `PMS GTP` threads; `pg_stat_user_tables` deltas
+    showed only the `epg_` schema read; `PUT /:/prefs?logDebug=1` for one
+    cycle, read from the node at `/proc/<pms pid>/root/.../Logs`, named it.
+  - **The log tailer took a 256 KiB buffer for every file followed, every
+    second**, read or not: 1.2 MB/s, all of the manager's idle allocation
+    and what paced its collector (a cycle every 87 s over a 200 MiB heap).
+    A pass now reads a file only when its size moved, through one buffer
+    (`TestAPassWithNothingNewTakesNoReadBuffer`).
+  - **An uploaded background is `upload://art/<sha1>`**, not
+    `upload://arts/`: `Posters` never matched one, so the one collection
+    with a background fetched and uploaded it on every ten-minute pass
+    (`testdata/arts.json` is PMS's answer; the fake PMS had been written
+    from the code).
+  - What the manager asks of PMS on a timer is small beside these: the
+    health check (three requests every 10 s) and the stale-grab poll (three
+    every 30 s) cost PMS 3-6 ms each; the library count (every 5 min) 0.4 s;
+    a collections pass (every 10 min, 60 collections, each section listed
+    whole) about 3 s. `plex.goGC` and `--pprof` (`plex.pprof`) are there to
+    size and measure the manager; nothing had profiled it before.
 
 ## Conventions
 

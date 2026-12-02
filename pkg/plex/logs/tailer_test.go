@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -182,6 +183,10 @@ func TestAStaleLiveFileIsDeleted(t *testing.T) {
 	tl, o, c, _ := newTailer(t, logging.Options{})
 	scanner := filepath.Join(tl.Dir, "Plex Media Scanner.log")
 	write(t, scanner, stamp("INFO", "scanned"))
+	// The file's time is the wall clock's and the tailer's the test's: the
+	// file is dated by the test's too, or the test only passes on days
+	// before its clock (it failed from 2026-11-12 on).
+	require.NoError(t, os.Chtimes(scanner, c.now(), c.now()))
 	require.NoError(t, tl.tick(t.Context(), true))
 	_, err := os.Stat(scanner)
 	assert.NoError(t, err, "a file written within StaleAfter stays")
@@ -245,4 +250,32 @@ func TestRunFollowsUntilTheContextEnds(t *testing.T) {
 	cancel()
 	require.NoError(t, <-done)
 	assert.Equal(t, []string{"first", "last"}, msgs(o.records(t)), "the last drain reads what came before the stop")
+}
+
+// A pass that finds nothing new in any file takes no read buffer: one of
+// readChunk for each file followed, every second, was the manager's whole
+// idle allocation on talos (2026-12-02), 1.2 MB/s.
+func TestAPassWithNothingNewTakesNoReadBuffer(t *testing.T) {
+	tl, o, _, _ := newTailer(t, logging.Options{})
+	names := []string{pmsName, "Plex Tuner Service.log", "Plex Transcoder Statistics.log", "Plex Media Scanner.log"}
+	for _, n := range names {
+		write(t, filepath.Join(tl.Dir, n), stamp("INFO", "one line of "+n))
+	}
+	require.NoError(t, tl.tick(t.Context(), false))
+	require.Len(t, o.records(t), len(names), "every file is followed and was read once")
+
+	const passes = 50
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range passes {
+		require.NoError(t, tl.tick(t.Context(), false))
+	}
+	runtime.ReadMemStats(&after)
+	perPass := (after.TotalAlloc - before.TotalAlloc) / passes
+	assert.Less(t, perPass, uint64(readChunk/4), "an idle pass allocates far less than one read buffer")
+
+	// What is written afterwards is still read, through the one buffer.
+	write(t, filepath.Join(tl.Dir, pmsName), stamp("WARN", "a later line"))
+	require.NoError(t, tl.tick(t.Context(), false))
+	assert.Contains(t, msgs(o.records(t)), "a later line")
 }

@@ -184,6 +184,9 @@ type Config struct {
 	ClustarrWorkLease string
 	// ProbePort serves the health probes and metrics.
 	ProbePort int
+	// Pprof serves Go's profiles of the manager under /debug/pprof/ on the
+	// probe port. Off unless asked: the port is open to the pod network.
+	Pprof bool
 	// DrainTimeout is how long a stopping pod lets the client connections it
 	// holds finish before Plex is stopped. New connections go to the other
 	// pods from the moment the pod starts terminating; this is for the
@@ -256,6 +259,7 @@ func newFlagSet(lo *logging.Options) *pflag.FlagSet {
 	fs.Bool("proxy-terminate-tls", true, "end a client's TLS connection at the proxy with Plex's own certificate when the proxy diverts requests (library scans, the on-now hubs), so they apply to plex.direct clients; false passes TLS through unread")
 	fs.String("scan-route", "", "URL a library scan of a provisioned section is sent to instead of Plex, normally this pod's http://127.0.0.1:<probe-port>/api/v1/scan; empty leaves every scan to Plex")
 	fs.Int("probe-port", 8080, "port serving health probes and metrics")
+	fs.Bool("pprof", false, "serve Go's profiles of the manager (heap, allocs, cpu, goroutines) under /debug/pprof/ on the probe port, for measuring what it holds and burns; off by default, the probe port being open to the pod network")
 	fs.Duration("drain-timeout", 2*time.Minute, "how long a stopping pod lets the client connections it holds finish before Plex is stopped; the pod's termination grace period must cover it plus Plex's own 30s")
 	fs.String("postgres-host", "", "host of the shared Plex library database")
 	fs.Int("postgres-port", 5432, "port of the shared Plex library database")
@@ -347,6 +351,7 @@ func loadConfig(args []string) (Config, error) {
 		ScanRoute:         strings.TrimSpace(v.GetString("scan-route")),
 		TerminateTLS:      v.GetBool("proxy-terminate-tls"),
 		ProbePort:         port("probe-port"),
+		Pprof:             v.GetBool("pprof"),
 		DrainTimeout:      v.GetDuration("drain-timeout"),
 		BlockPlexTV:       v.GetBool("block-plex-tv"),
 		ExternalURL:       normalizeExternalURL(v.GetString("plex-external-url")),

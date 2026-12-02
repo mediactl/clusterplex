@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"net/http/pprof"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -14,6 +15,9 @@ func (m *Manager) probeHandler() http.Handler {
 	m.registerMaintenance(mux)
 	m.registerScan(mux)
 	m.registerLibrary(mux)
+	if m.Config.Pprof {
+		registerPprof(mux)
+	}
 
 	// Liveness: is the manager itself responsive?
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, _ *http.Request) {
@@ -50,4 +54,15 @@ func (m *Manager) probeHandler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 	})
 	return mux
+}
+
+// registerPprof serves Go's profiles of this process: the heap and what
+// allocates, a CPU profile over ?seconds=, the goroutines. The manager's
+// mux is its own, so importing net/http/pprof registers nothing by itself.
+// The process's command line is left out: nothing reads it from here.
+func registerPprof(mux *http.ServeMux) {
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 }
