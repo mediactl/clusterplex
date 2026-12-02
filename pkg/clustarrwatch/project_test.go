@@ -2,6 +2,7 @@ package clustarrwatch_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"strings"
 	"sync"
@@ -29,6 +30,9 @@ type recordingProjector struct {
 	swept      []swept
 	ratings    map[int64]map[string]plexproject.Rating // by section, as last given
 	ratingRuns map[int64]int                           // by section, ratings passes run
+	badgeFills map[int64]int                           // by section, fills from Plex's badges
+	stamps     map[int64]map[string]string             // by section: what Stamps answers
+	fileRows   map[string]int                          // "<section>:<file>": what DeleteFile answers
 	posters    map[int64]int                           // by section, poster passes run
 	events     []string                                // "apply:<uid>" and "delete:<uid>", in order
 	refresher  plexproject.Refresher
@@ -106,6 +110,37 @@ func (r *recordingProjector) ReconcileRatings(_ context.Context, section int64, 
 	}
 	r.ratingRuns[section]++
 	return 0, nil
+}
+
+func (r *recordingProjector) DeleteFile(_ context.Context, section int64, fileUID string, keep []string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, fmt.Sprintf("deletefile:%d:%s:%s", section, fileUID, strings.Join(keep, ",")))
+	return r.fileRows[fmt.Sprintf("%d:%s", section, fileUID)], nil
+}
+
+func (r *recordingProjector) Stamps(_ context.Context, section int64) (map[string]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.stamps[section]), nil
+}
+
+func (r *recordingProjector) FillRatingsFromBadges(_ context.Context, section int64) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.badgeFills == nil {
+		r.badgeFills = map[int64]int{}
+	}
+	r.badgeFills[section]++
+	return 0, nil
+}
+
+// BadgeFills is how many times the section's erased ratings were filled
+// from Plex's badges.
+func (r *recordingProjector) BadgeFills(section int64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.badgeFills[section]
 }
 
 // RatingPasses is how many ratings passes the section has had.

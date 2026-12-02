@@ -32,6 +32,12 @@ type Projection interface {
 	// ReconcilePosters has a section's movies and shows that Plex left on
 	// their match result's thumb take the poster they have downloaded.
 	ReconcilePosters(ctx context.Context, section int64) (int64, error)
+	// The three a pushed library needs (push.go): a file's rows removed
+	// but for those kept, the stamps a sync compares, and the ratings a
+	// refresh erased put back from the badges Plex keeps.
+	DeleteFile(ctx context.Context, section int64, fileUID string, keep []string) (int, error)
+	Stamps(ctx context.Context, section int64) (map[string]string, error)
+	FillRatingsFromBadges(ctx context.Context, section int64) (int64, error)
 }
 
 // SectionIDs are a provisioned section's database ids: library_sections.id
@@ -285,6 +291,14 @@ func (w *Watcher) ReconcileSection(ctx context.Context, key, folder string) (ple
 	lock := w.sectionLock(key)
 	lock.Lock()
 	defer lock.Unlock()
+	if w.Pushed {
+		// What the library holds is the pusher's to say: the files gone
+		// from disk are swept now, and the pusher is asked for a sync in
+		// the answer to its next call.
+		w.sweep(ctx, key, ids.Section, plexproject.SweepScope{Folder: folder})
+		w.syncWanted.Store(true)
+		return plexproject.Outcome{}, true, nil
+	}
 	want, err := w.changesUnder(ctx, key)
 	if err != nil {
 		return plexproject.Outcome{}, true, err
@@ -461,9 +475,17 @@ func (w *Watcher) putBackAfterRefresh(ctx context.Context, sections map[string]i
 	if len(sections) == 0 {
 		return
 	}
-	want := w.ratingsWanted()
+	if w.Pushed {
+		// No cache to read them from: Plex's own badges, which the refresh
+		// has just stored, say what the erased columns held.
+		w.fillRatings(ctx, sections)
+	} else {
+		want := w.ratingsWanted()
+		for key, section := range sections {
+			w.reconcileRatings(ctx, key, section, want)
+		}
+	}
 	for key, section := range sections {
-		w.reconcileRatings(ctx, key, section, want)
 		w.reconcilePosters(ctx, key, section)
 	}
 }

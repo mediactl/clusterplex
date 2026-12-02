@@ -76,6 +76,9 @@ type Manager struct {
 	reconciler sectionReconciler
 	tokenValid func(ctx context.Context, token string) bool
 	keysCache
+	// pushed, when set, answers the library routes instead of the watcher
+	// (tests).
+	pushed pushedLibrary
 
 	sup       *Supervisor
 	publisher *plexroute.Publisher

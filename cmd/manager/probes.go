@@ -13,6 +13,7 @@ func (m *Manager) probeHandler() http.Handler {
 	m.registerResolve(mux)
 	m.registerMaintenance(mux)
 	m.registerScan(mux)
+	m.registerLibrary(mux)
 
 	// Liveness: is the manager itself responsive?
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, _ *http.Request) {

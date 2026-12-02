@@ -58,6 +58,7 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
 | `pkg/plex/activity/` | What Tautulli reads from Plex, read by the manager: streams, plays, watch time, library counts, as Prometheus series and a span per finished play |
 | `pkg/plex/provision/` | Reconciling configured providers, agents and libraries into Plex |
 | `pkg/clustarrwatch/` | Following clustarr's catalog: folder rescans and item refreshes |
+| `pkg/plexpush/` | The documents a library's owner posts to `/api/v1/library` (a file with its tracks and item chains, items' ratings and refreshes, a sync) and their conversion into `plexproject.Change`. Names no pusher and reads nothing of clustarr's |
 | `pkg/plexposters/` | The posters clients ask Plex's photo transcoder for, seen by the proxy (clustarr's compact-posters design, 2026-11-27 §5.4). Built so far: `observe` (`plex.compactPosters.mode`), which claims no request and counts what was asked (`clusterplex_poster_requests_total`), and clustarr's pairing list (`Pairs`). Its `Divert` only parses and queues: it is on every poster request's way to Plex |
 | `pkg/plex/collections/` | Reconciling clustarr's PlexCollections into Plex's collections: the filter compiled as Plex Web encodes it, the members, the presentation, the status and finalizer, on the lease holder; and its PlexHubLayouts into each library's managed hubs (`hubs.go`, `hubs_controller.go`) |
 | `pkg/remux/` | Plex Web's DASH streams on the remux pool: classify and parse a shimmed job, the manifest, the fMP4 splitter (`remux`), the cache (`cache`), the ffgo pipeline (`pipeline`), the worker's gRPC server (`worker`), the manager's relay (`relay`) |
@@ -322,6 +323,37 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
   day. A row whose thumb the user locked, or with no or several downloaded
   posters, is left alone.
   Configuration stays API-only.
+- **The library can be posted instead of read** (owner, 2026-12-02:
+  "clustarr posts to cluster-plex *instead* of cluster-plex pulling clustarr
+  CRDs"; `docs/superpowers/specs/2026-12-02-pushed-library-design.md`).
+  `plex.clustarr.source: push` starts no informer and opens no library
+  store: `Watcher.runPushed` keeps only the sections, their locks, the pace
+  of refreshes, the sweeps and the poster repair, and the manager's four
+  routes (`cmd/manager/library.go`, lease holder, forwarded from any other
+  pod) call `ApplyPushed`, `RemovePushed`, `TellItems` and `SyncPushed`
+  (`clustarrwatch/push.go`), which call the projector as the watch does.
+  - A file's document (`pkg/plexpush`) is `plexproject.Change` as JSON with
+    its chain already resolved by the pusher: the guid rules are the
+    pusher's, which is also the provider that answers them to Plex.
+  - **Nothing is stored but Plex's rows.** `cp:mediaFile` is the file's id
+    and `cp:seedKey` the pusher's `version` of its document; a sync compares
+    those stamps with the pusher's list, removes rows no file names
+    (refused when that is every row or more than half, without `force`) and
+    answers the ids to post. Do not add a table for it.
+  - After a refresh, a pushed library's erased ratings come back from the
+    `Rating` taggings Plex stored at that refresh
+    (`plexproject.FillRatingsFromBadges`, only where both columns are
+    empty); ratings posted between refreshes go through `ReconcileRatings`.
+  - Plex's "Scan library" sweeps the files gone from disk and sets
+    `syncWanted`, which every answer to the pusher carries until it syncs.
+  - `watch` stays the default and the two never run together: the routes
+    answer 409 under `watch`. `TestADocumentConvertsToTheChainTheWatcherResolves`
+    holds a posted document to the chain `ResolveCovered` builds, so the
+    cutover re-stamps rows without replacing a stream (`Apply` replaces
+    streams only for a new probe hash) or asking for a refresh. Collections
+    still read Movies and Series, and `PlexIDShared` answers false under
+    `push`. Delete `watch`, `clustarrobj` and `clustarrlib` once `push` has
+    run on talos.
 - **Only `cmd/remux-worker` and `cmd/video-worker` link ffgo.** The
   manager, shim, proxy and maintenance binaries are static and run from a
   scratch image; ffgo (purego) would make them dynamic.

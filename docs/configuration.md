@@ -651,6 +651,18 @@ plex:
       - {clustarr: /data/media, plex: /media}
 ```
 
+- **The library is read from clustarr or posted, never both**
+  (`plex.clustarr.source`). `watch`, the default, reads clustarr's Movies,
+  Series, Episodes and MediaFiles. `push` reads none of them: whoever owns
+  the files posts them to the manager's port (8080, the `<name>-workers`
+  Service), with a Plex token in `X-Plex-Token`:
+  `PUT /api/v1/library/files/{id}` (one file: its path, its tracks, the
+  items it is on), `DELETE /api/v1/library/files/{id}`,
+  `PUT /api/v1/library/items` (ratings, and "what the provider answers
+  changed") and `POST /api/v1/library/sync` (the owner's whole library by id
+  and version, answered with what to post). Nothing is kept but Plex's own
+  rows. The documents are in
+  `docs/superpowers/specs/2026-12-02-pushed-library-design.md`.
 - **Only the Lease holder acts,** so Plex's configuration has one writer at a
   time. It provisions when it wins the Lease and every 10 minutes after,
   backing off from 30 seconds while Plex or a provider is not answering yet.

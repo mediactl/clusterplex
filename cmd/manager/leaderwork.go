@@ -215,11 +215,20 @@ func (m *Manager) clustarrLibrary(ctx context.Context) (func(schema.GroupVersion
 }
 
 func (m *Manager) watchClustarr(ctx context.Context) {
-	library, closeLibrary := m.clustarrLibrary(ctx)
-	defer closeLibrary()
+	// A pushed library reads nothing of clustarr's: no library store is
+	// opened and the watcher starts no informer (the 2026-12-02
+	// pushed-library design).
+	pushed := m.Config.Clustarr.Pushed()
+	var library func(schema.GroupVersionResource) *clustarrlib.Source
+	if !pushed {
+		var closeLibrary func()
+		library, closeLibrary = m.clustarrLibrary(ctx)
+		defer closeLibrary()
+	}
 	w := &clustarrwatch.Watcher{
 		Dynamic:       m.Dynamic,
 		Library:       library,
+		Pushed:        pushed,
 		Namespace:     m.Config.Clustarr.Namespace,
 		Mapper:        clustarrwatch.NewMapper(m.Config.Clustarr.PathMappings),
 		PMS:           m.pms(),

@@ -43,6 +43,12 @@ type ClustarrConfig struct {
 	// address is private (clustarr's 2026-11-10 plex-collections design).
 	// Empty refuses such images.
 	UIURL string `mapstructure:"uiURL"`
+	// Source is where the library comes from (the 2026-12-02 pushed-library
+	// design): "watch" (the default) reads clustarr's Movies, Series,
+	// Episodes and MediaFiles; "push" reads none of them and takes the
+	// library its owner posts to /api/v1/library. One or the other: two
+	// sources would write one row against each other.
+	Source string `mapstructure:"source"`
 	// RefreshAtOnce is how many of the refreshes clustarr's changes ask of
 	// Plex are sent at a time, the next only once Plex has finished
 	// refreshing (clustarrwatch.Scheduler.RefreshAtOnce). Unset or 0 is
@@ -54,6 +60,15 @@ type ClustarrConfig struct {
 // own queue ran three at once and took 1.4 of a Raspberry Pi's four cores
 // for the hour a clustarr artwork rewrite lasted (talos, 2026-11-16).
 const defaultRefreshAtOnce = 1
+
+// The values of ClustarrConfig.Source.
+const (
+	sourceWatch = "watch"
+	sourcePush  = "push"
+)
+
+// Pushed reports a library its owner posts.
+func (c ClustarrConfig) Pushed() bool { return c.Source == sourcePush }
 
 // RefreshesAtOnce is the watcher's pace: 0 for none.
 func (c ClustarrConfig) RefreshesAtOnce() int {
@@ -106,6 +121,11 @@ func loadProvisioning(v *viper.Viper) (plexprovision.Config, ClustarrConfig, err
 			}
 			seen[from] = true
 		}
+	}
+	switch cl.Source {
+	case "", sourceWatch, sourcePush:
+	default:
+		errs = append(errs, fmt.Errorf("%s.source: %q is not %s or %s", clustarrKey, cl.Source, sourceWatch, sourcePush))
 	}
 	if cl.UIURL != "" {
 		if u, err := url.Parse(cl.UIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

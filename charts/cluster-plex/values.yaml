@@ -105,6 +105,13 @@ plex:
     namespace: clustarr-system
     pathMappings: []
     #  - {clustarr: /data/media, plex: /media}
+    # Where the library comes from. "watch" (the default) reads clustarr's
+    # Movies, Series, Episodes and MediaFiles. "push" reads none of them:
+    # the library's owner posts it to the manager's /api/v1/library routes
+    # (files, items, sync; docs/superpowers/specs/2026-12-02-pushed-library-design.md),
+    # and those routes answer 409 under "watch". Set "push" only together
+    # with a pusher that posts: nothing else fills the library then.
+    source: watch
     # A Secret in that namespace holding the server's plex.tv account --
     # "token" (for clustarr's Plex watchlist ImportList), "username",
     # "email" -- and the claim code last spent. The first lease holder

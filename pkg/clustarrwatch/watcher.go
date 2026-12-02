@@ -103,6 +103,13 @@ type Watcher struct {
 	// tick that places scans and refreshes.
 	SeedTimeout time.Duration
 
+	// Pushed is a library its owner posts (the 2026-12-02 pushed-library
+	// design, plex.clustarr.source: push): no informer is started and no
+	// clustarr resource is read; the manager's library routes call
+	// ApplyPushed, RemovePushed, TellItems and SyncPushed. Unset, the
+	// watcher reads clustarr itself and refuses those calls.
+	Pushed bool
+
 	// Projection, when set, owns the sections Sections names (spec
 	// 2026-10-15): their MediaFile changes are applied to Plex's rows in
 	// place of Seed and of the folder refreshes, a deleted file is
@@ -132,6 +139,9 @@ type Watcher struct {
 	// the sections becoming known, which releases the files that waited.
 	synced      atomic.Bool
 	hadSections bool
+	// syncWanted is set when only the pusher can answer what was asked (a
+	// scan of a provisioned library) and cleared by its next sync.
+	syncWanted atomic.Bool
 
 	mu         sync.Mutex
 	sections   []plexapi.Section
@@ -181,6 +191,9 @@ func (w *Watcher) Run(ctx context.Context) error {
 		Scan: w.scan, Refresh: w.refresh, RefreshID: w.refreshID,
 		ScanDelay: w.ScanDelay, RefreshDelay: w.RefreshDelay, Logger: w.Logger,
 		RefreshAtOnce: w.RefreshAtOnce, RefreshBusy: w.plexRefreshing,
+	}
+	if w.Pushed {
+		return w.runPushed(ctx)
 	}
 	// One kind at a time: the next kind is listed once this one is in its
 	// cache. The caches cost the same in the end, and a WatchList (client-go
