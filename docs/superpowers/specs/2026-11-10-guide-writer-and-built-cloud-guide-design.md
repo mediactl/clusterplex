@@ -160,6 +160,16 @@ The built guide's `-epg_<uuid>` line in every holder's writer file holds
 PMS's writes to it on every pod: its refreshes and its purges. A purge is
 not needed: each build writes only from now on.
 
+*Amended 2026-12-02.* The rows did not need the purge, but PMS still ran
+it: every five minutes it loaded and "destroyed" every airing over for
+three hours, was told the deletes ran, and found them all again at the
+next. Nothing showed while a guide was rebuilt every few hours; on talos,
+with fourteen hours between the last build of a day and the next day's
+first, it grew to most of PMS's CPU. The guides' writer now trims a built
+guide of what has aired, ahead of PMS's three hours (`guidebuild.Trim`,
+`plex.liveTV.trimAired`; docs/configuration.md, "The managers build an
+XMLTV guide").
+
 A channel-map save makes PMS start a whole load (into its load file, not
 the guide). The converger cancels that load's activity (a load leaves the
 live guide alone, so a cancel costs nothing there) and asks for a build.

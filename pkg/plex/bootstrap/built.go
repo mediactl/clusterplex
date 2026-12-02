@@ -439,3 +439,37 @@ func GuideBuiltAt(ctx context.Context, conn *pgx.Conn, g Guide) (time.Time, erro
 	}
 	return time.Time{}, nil
 }
+
+// InBuiltGuide runs work in a transaction on the live guide in schema, one
+// of BuiltGuideSchemas, under the guide's lock, and reports whether it ran.
+// It does not wait: a guide whose lock a build, a swap or a copy holds, or
+// that is no longer a built guide by the time it is looked at, is left for
+// the caller's next pass (false, nil). It is how the guide's writer changes
+// a built guide in place between builds (guidebuild.Trim).
+func InBuiltGuide(ctx context.Context, conn *pgx.Conn, schema string, work func(ctx context.Context, tx pgx.Tx) error) (bool, error) {
+	key := "clusterplex-guide-" + schema
+	var locked bool
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtext($1))", key).Scan(&locked); err != nil {
+		return false, err
+	}
+	if !locked {
+		return false, nil
+	}
+	defer func() { _, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock(hashtext($1))", key) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var comment *string
+	err = tx.QueryRow(ctx, `SELECT obj_description(n.oid, 'pg_namespace') FROM pg_namespace n WHERE n.nspname = $1`, schema).Scan(&comment)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (comment == nil || guideBuiltAt(*comment) <= 0)) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if err := work(ctx, tx); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}

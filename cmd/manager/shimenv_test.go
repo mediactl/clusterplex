@@ -52,6 +52,24 @@ func TestShimEnvSizesTheConnectionPool(t *testing.T) {
 	assert.Contains(t, env, "PLEX_PG_POOL_MAX=100")
 }
 
+func TestShimEnvSizesTheStatementCacheOnlyWhenAsked(t *testing.T) {
+	// Unset, the shim's own default stands; the variable set to 0 would be
+	// read as its floor.
+	env := shimEnv(nil, Config{ShimLibrary: "/lib/shim.so", Postgres: pgConfig()})
+	for _, e := range env {
+		assert.NotContains(t, e, "PLEX_PG_STMT_CACHE_SIZE")
+	}
+	pg := pgConfig()
+	pg.StatementCache = 64
+	env = shimEnv(nil, Config{ShimLibrary: "/lib/shim.so", Postgres: pg})
+	assert.Contains(t, env, "PLEX_PG_STMT_CACHE_SIZE=64")
+
+	podIdentity(t)
+	c, err := loadConfig([]string{"--postgres-statement-cache", "64"})
+	require.NoError(t, err)
+	assert.Equal(t, 64, c.Postgres.StatementCache)
+}
+
 func TestShimEnvLeavesPlexAloneWhenNoShimIsConfigured(t *testing.T) {
 	env := shimEnv([]string{"PATH=/bin"}, Config{Postgres: pgConfig()})
 	assert.Equal(t, []string{"PATH=/bin"}, env)

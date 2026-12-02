@@ -709,12 +709,23 @@ hermetic. The nftables blocklist is only covered by `make test-netns`.
     deletes (the guide's writer is the managers' build), PMS is told they
     ran, so nothing is deleted and the next purge finds the same airings
     and the 500 an hour that ended since: the cost climbs from nothing at a
-    build to the next build. Not fixed. Two ways, neither run on a rig yet:
-    stop holding PMS's writes on a built XMLTV guide if the purge is all it
-    writes there (its loads go to a `-loading` file whose swap is refused),
-    or have the guide's writer delete what ended over three hours ago
-    itself, as PMS would (the rows and counts PMS changes when it destroys
-    an airing have to be read off a PMS that writes its own guide first).
+    build to the next build. **Fixed 2026-12-02** (owner: stop PMS's work on
+    the guide data): the guides' writer trims a built guide itself every
+    five minutes, fifteen minutes ahead of PMS's three hours
+    (`guidebuild.Trim`, `cmd/manager/guidetrim.go`, `plex.liveTV.trimAired`,
+    on by default): the airing, its part, an item left with no airing, a
+    season with no episode, a show with no season, their taggings and a
+    channel's tagging on what no longer airs there, and lowered counts on
+    what still airs. A trimmed guide equals, row for row, a build at that
+    moment from the same listings (`TestATrimmedGuideIsTheGuideBuiltThen`,
+    the builder as oracle). On the kind rig (stock PMS 1.43.5, an XMLTV DVR,
+    a build aged nine hours): trim off, PMS purged 20, 24, 24 airings five
+    minutes apart and the guide kept all 51; trim on, the first pass took 24
+    airings and 56 items, and PMS's next three purges found 0 with the hubs
+    still served. Searched both histories for an earlier manager-written
+    guide with partial refreshes: none; the built guide (2026-11-10) is the
+    path that bypasses PMS's loads, and the hold that made the purge loop
+    shipped with it (plex-postgresql .54/.55, 2026-11-09).
     How it was found: no request and no log line at info; `/proc/<pid>/task`
     showed the time on `PMS GTP` threads; `pg_stat_user_tables` deltas
     showed only the `epg_` schema read; `PUT /:/prefs?logDebug=1` for one

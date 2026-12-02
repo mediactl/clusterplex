@@ -411,6 +411,11 @@ func (c *cloudGuides) stageInJob(ctx context.Context, log *slog.Logger, conn *pg
 // cloud load's three, an XMLTV load's News besides) and the build's clock
 // are set here, and the build's counts land in *stats.
 func cloudBuildFunc(in *guidebuild.Input, stats *guidebuild.Stats) plexbootstrap.BuildFunc {
+	return buildFuncAt(in, stats, time.Now)
+}
+
+// buildFuncAt is cloudBuildFunc with the build's clock given.
+func buildFuncAt(in *guidebuild.Input, stats *guidebuild.Stats, now func() time.Time) plexbootstrap.BuildFunc {
 	return func(ctx context.Context, tx pgx.Tx, staging string) error {
 		if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT
 			coalesce(max(id) FILTER (WHERE name = 'Movies'), 1), coalesce(max(id) FILTER (WHERE name = 'Shows'), 2),
@@ -419,7 +424,7 @@ func cloudBuildFunc(in *guidebuild.Input, stats *guidebuild.Stats) plexbootstrap
 			Scan(&in.Sections.Movies, &in.Sections.Shows, &in.Sections.Sports, &in.Sections.News); err != nil {
 			return err
 		}
-		in.Now = time.Now()
+		in.Now = now()
 		var err error
 		*stats, err = guidebuild.Build(ctx, tx, staging, *in)
 		return err

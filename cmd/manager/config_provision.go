@@ -156,6 +156,13 @@ type LiveTVConfig struct {
 	// is on (AddsOnNowHubs), so a chart that does not know the key yet runs
 	// it; false turns it off.
 	OnNowHubs *bool `mapstructure:"onNowHubs"`
+	// TrimAired has the guides' writer take out of each guide the managers
+	// build the airings that are over, ahead of PMS's own purge, whose
+	// writes to such a guide are held (guidetrim.go). Unset is on
+	// (TrimsAired), so a chart that does not know the key yet runs it;
+	// false turns it off, and PMS then works through every aired airing
+	// every five minutes until the next build.
+	TrimAired *bool `mapstructure:"trimAired"`
 	// CloudGuide is who fills a Plex cloud lineup's guide: "pms" (PMS
 	// loads and refreshes it) or "manager" (the managers build it from
 	// Plex's guide service, and PMS's own writes to it are held). Default
@@ -216,6 +223,13 @@ const defaultGuideRefreshWindow = "8-11"
 // TV on, unless plex.liveTV.onNowHubs is false.
 func (lt LiveTVConfig) AddsOnNowHubs() bool {
 	return lt.Enabled && (lt.OnNowHubs == nil || *lt.OnNowHubs)
+}
+
+// TrimsAired reports whether the guides' writer trims the guides the
+// managers build: whenever they build any, unless plex.liveTV.trimAired is
+// false.
+func (lt LiveTVConfig) TrimsAired() bool {
+	return lt.Enabled && lt.BuildsGuides() && (lt.TrimAired == nil || *lt.TrimAired)
 }
 
 func parseWindow(s string) ([2]int, error) {
