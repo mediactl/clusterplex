@@ -421,7 +421,7 @@ INSERT INTO library_json.head VALUES ('MediaFile', 2, 0), ('Episode', 4, 0);`)
 			u.GetName(), u.GetResourceVersion(), string(rawBody), rawStatus)
 		require.NoError(t, err)
 	}
-	diffs, err := Verify(ctx, pool, "library_json", "")
+	diffs, err := Verify(ctx, pool, pool, "library_json", "")
 	require.NoError(t, err)
 	assert.Empty(t, diffs)
 
@@ -429,7 +429,7 @@ INSERT INTO library_json.head VALUES ('MediaFile', 2, 0), ('Episode', 4, 0);`)
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `DELETE FROM library_json.episode WHERE name = 'e-sparse'`)
 	require.NoError(t, err)
-	diffs, err = Verify(ctx, pool, "library_json", "")
+	diffs, err = Verify(ctx, pool, pool, "library_json", "")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Episode " + uidOf(11) + " missing from the JSON tables", "MediaFile " + uidOf(0) + " Edition"}, diffs)
 }

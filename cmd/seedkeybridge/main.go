@@ -33,13 +33,14 @@ func main() {
 		plexDSN     = flag.String("plex-dsn", os.Getenv("PLEX_DSN"), "Plex's database, its search_path at Plex's schema")
 		out         = flag.String("old-keys", "seedkeys-old.json", "where the stamped rows' old keys are saved")
 		write       = flag.Bool("write", false, "stamp the rows; without it, count only")
+		contractDSN = flag.String("contract-dsn", os.Getenv("CLUSTARR_LIBRARY_CONTRACT_DSN"), "-verify: clustarr's library as the contract role, which reads library_v1")
 		verify      = flag.Bool("verify", false, "hold the two readers to each other: every MediaFile and Episode read from the JSON tables (-schema) and through library_v1 must be the same object as cluster-plex reads it; any difference fails")
 		restore     = flag.String("restore", "", "undo a bridge for a rollback: put back the old keys this file (the bridge's -old-keys) holds, where a row still holds the v2 key it was given")
 	)
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if *verify {
-		if err := check(context.Background(), log, *clustarrDSN, *schema); err != nil {
+		if err := check(context.Background(), log, *clustarrDSN, *contractDSN, *schema); err != nil {
 			log.Error("the readers differ", "err", err)
 			os.Exit(1)
 		}
@@ -96,13 +97,21 @@ func run(ctx context.Context, log *slog.Logger, clustarrDSN, schema, plexDSN, ou
 
 // check is -verify: it fails on any difference between the readers,
 // naming the first of them.
-func check(ctx context.Context, log *slog.Logger, dsn, schema string) error {
-	pool, err := pgxpool.New(ctx, dsn)
+func check(ctx context.Context, log *slog.Logger, dsn, contractDSN, schema string) error {
+	if contractDSN == "" {
+		return fmt.Errorf("-verify reads library_v1 as the contract role: set -contract-dsn")
+	}
+	jsonPool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
-	diffs, err := clustarrlib.Verify(ctx, pool, schema, "")
+	defer jsonPool.Close()
+	contractPool, err := pgxpool.New(ctx, contractDSN)
+	if err != nil {
+		return err
+	}
+	defer contractPool.Close()
+	diffs, err := clustarrlib.Verify(ctx, jsonPool, contractPool, schema, "")
 	if err != nil {
 		return err
 	}

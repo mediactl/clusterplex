@@ -587,12 +587,14 @@ func sanitize(name string) string {
 }
 
 // Verify holds the two readers to each other over every MediaFile and
-// Episode, at the cutover (after the conversion's checks, before cluster-
-// plex starts): the JSON tables under jsonSchema and library_v1 must give
+// Episode, at the cutover (after the fence is down, before any workload
+// starts): the JSON tables under jsonSchema (read on jsonPool, the
+// conversion's role) and library_v1 (read on contractPool, as the contract
+// role, so its grants and settings are proven on the real data) must give
 // each object, by uid, the same clustarrobj.Object as cluster-plex reads it
 // (clustarrobj.Differences). It answers each difference as "<kind> <uid>
 // <field>"; none is the bar.
-func Verify(ctx context.Context, pool *pgxpool.Pool, jsonSchema, namespace string) ([]string, error) {
+func Verify(ctx context.Context, jsonPool, contractPool *pgxpool.Pool, jsonSchema, namespace string) ([]string, error) {
 	var diffs []string
 	for _, k := range []struct{ kind, table string }{{"MediaFile", "mediafile"}, {"Episode", "episode"}} {
 		read := func(src *Source) (map[string]*unstructured.Unstructured, error) {
@@ -606,11 +608,11 @@ func Verify(ctx context.Context, pool *pgxpool.Pool, jsonSchema, namespace strin
 			}
 			return out, nil
 		}
-		fromJSON, err := read(&Source{Pool: pool, Kind: k.kind, Table: k.table, Schema: jsonSchema, Namespace: namespace})
+		fromJSON, err := read(&Source{Pool: jsonPool, Kind: k.kind, Table: k.table, Schema: jsonSchema, Namespace: namespace})
 		if err != nil {
 			return nil, err
 		}
-		fromContract, err := read(&Source{Pool: pool, Kind: k.kind, Table: k.table, Contract: true, Namespace: namespace})
+		fromContract, err := read(&Source{Pool: contractPool, Kind: k.kind, Table: k.table, Contract: true, Namespace: namespace})
 		if err != nil {
 			return nil, err
 		}
