@@ -191,11 +191,6 @@ func (m *Manager) provisionLoop(ctx context.Context) {
 // from the environment (a Secret), never the config file.
 const envClustarrLibraryDSN = "CLUSTARR_LIBRARY_DSN"
 
-// envClustarrLibraryContract, set to v1, reads MediaFiles and Episodes
-// through clustarr's library_v1 contract (its native storage) in place of
-// its JSON tables: the cutover sets it with clustarr's storage.
-const envClustarrLibraryContract = "CLUSTARR_LIBRARY_CONTRACT"
-
 // clustarrLibrary opens clustarr's library store and answers the source of
 // each kind it holds there. With no address it answers nil: every kind is
 // then read from the apiserver, which only a clustarr older than its
@@ -207,35 +202,14 @@ func (m *Manager) clustarrLibrary(ctx context.Context) (func(schema.GroupVersion
 		log.Warn("no library store address; MediaFiles and Episodes are read from the apiserver, which a current clustarr no longer serves them from", "env", envClustarrLibraryDSN)
 		return nil, func() {}
 	}
-	cfg, err := pgxpool.ParseConfig(dsn)
+	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		log.Error("clustarr's library store address does not parse; MediaFiles and Episodes are not read", "err", err)
 		return nil, func() {}
 	}
-	// Read through clustarr's library_v1 contract (its native storage)
-	// when it says so: the contract's role allows four connections, and
-	// two leaders overlap during a roll, so a process holds two -- the
-	// kinds' one shared LISTEN and one for reads -- and bounds its own
-	// statements and idle transactions as the role does.
-	contract := os.Getenv(envClustarrLibraryContract) == "v1"
-	if contract {
-		cfg.MaxConns = 2
-		cfg.ConnConfig.RuntimeParams["statement_timeout"] = "60000"
-		cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "120000"
-	}
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		log.Error("clustarr's library store is not reachable; MediaFiles and Episodes are not read", "err", err)
-		return nil, func() {}
-	}
-	var notifier *clustarrlib.Notifier
-	if contract {
-		notifier = clustarrlib.NewNotifier(ctx, pool)
-		log.Info("MediaFiles and Episodes are read through clustarr's library_v1 contract")
-	}
 	kinds := map[schema.GroupVersionResource]*clustarrlib.Source{
-		clustarrwatch.MediaFiles: {Pool: pool, Kind: "MediaFile", Table: "mediafile", Namespace: m.Config.Clustarr.Namespace, Contract: contract, Notifier: notifier},
-		clustarrwatch.Episodes:   {Pool: pool, Kind: "Episode", Table: "episode", Namespace: m.Config.Clustarr.Namespace, Contract: contract, Notifier: notifier},
+		clustarrwatch.MediaFiles: {Pool: pool, Kind: "MediaFile", Table: "mediafile", Namespace: m.Config.Clustarr.Namespace},
+		clustarrwatch.Episodes:   {Pool: pool, Kind: "Episode", Table: "episode", Namespace: m.Config.Clustarr.Namespace},
 	}
 	return func(gvr schema.GroupVersionResource) *clustarrlib.Source { return kinds[gvr] }, pool.Close
 }

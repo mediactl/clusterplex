@@ -13,7 +13,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -409,122 +408,7 @@ func Of(u *unstructured.Unstructured) *Object {
 		MetadataHash: metadataHash(t), ChainKey: chainKey(t),
 	}
 	o.CriticRating, o.AudienceRating = ratingsOf(t)
-	if u.GetAnnotations()[ContractAnnotation] == ContractV1 {
-		// Read through clustarr's library_v1 contract: the key is v2's,
-		// of what the seeder writes, which the contract carries whole.
-		o.SeedKey = SeedKeyV2(o)
-	}
 	return o
-}
-
-// ContractAnnotation marks an object clustarrlib read through clustarr's
-// library_v1 contract (ContractV1) rather than its JSON tables. It lives on
-// the object in memory only: nothing writes it anywhere.
-const (
-	ContractAnnotation = "clusterplex.mediactl.io/library-contract"
-	ContractV1         = "v1"
-)
-
-// SeedKeyV2 is the seed key of a file read through library_v1: "v2:" and
-// the SHA-256 of a fixed-order encoding of exactly what the seeder writes
-// (SeedInput's values). It is the same for a file read from the JSON
-// tables, so the cutover's bridge can tell a row that is current (whose
-// stored key the old form computes) and stamp it with this one. An empty
-// list and an absent one encode alike, as the seeder treats them.
-func SeedKeyV2(o *Object) string {
-	in, ok := o.SeedInput()
-	if !ok {
-		return ""
-	}
-	var c canon
-	c.str(in.Path)
-	c.int(in.SizeBytes)
-	c.str(in.ProbeHash)
-	if p := in.Probe; p == nil {
-		c.absent()
-	} else {
-		c.str(p.Container)
-		c.str(p.VideoCodec)
-		c.str(p.VideoProfile)
-		c.str(p.PixelFormat)
-		c.int(int64(p.VideoBitDepth))
-		c.int(int64(p.Width))
-		c.int(int64(p.Height))
-		c.int(int64(p.FpsMilli))
-		c.int(int64(p.VideoBitrateKbps))
-		c.int(p.RuntimeMillis)
-		c.str(p.HDR)
-		c.int(int64(len(p.Audio)))
-		for _, a := range p.Audio {
-			c.int(int64(a.Index))
-			c.str(a.Codec)
-			c.str(a.Profile)
-			c.str(a.Language)
-			c.str(a.Title)
-			c.int(int64(a.Channels))
-			c.str(a.ChannelLayout)
-			c.int(int64(a.BitrateKbps))
-			c.bool(a.Default)
-			c.bool(a.Commentary)
-		}
-		c.int(int64(len(p.Subtitles)))
-		for _, s := range p.Subtitles {
-			c.int(int64(s.Index))
-			c.str(s.Codec)
-			c.str(s.Language)
-			c.str(s.Title)
-			c.bool(s.Forced)
-			c.bool(s.HearingImpaired)
-			c.bool(s.Bitmap)
-		}
-	}
-	if m := in.Markers; m == nil {
-		c.absent()
-	} else {
-		c.str(m.Result)
-		c.int(int64(len(m.Segments)))
-		for _, s := range m.Segments {
-			c.str(s.Kind)
-			c.int(s.StartMs)
-			c.int(s.EndMs)
-			c.str(s.Source)
-			c.int(int64(s.Confidence))
-		}
-		// library_v1 carries the analysis's result, not whether the
-		// analysis is there: one with no result and none read alike.
-		analysis := ""
-		if m.Analysis != nil {
-			analysis = m.Analysis.Result
-		}
-		c.str(analysis)
-	}
-	c.int(int64(len(in.Sidecars)))
-	for _, s := range in.Sidecars {
-		c.str(s.Name)
-		c.str(s.Language)
-		c.bool(s.Forced)
-		c.bool(s.HI)
-	}
-	sum := sha256.Sum256(c.b)
-	return "v2:" + hex.EncodeToString(sum[:])
-}
-
-// canon is a fixed-order, self-delimiting encoding: each value tagged and
-// a string length-prefixed, so no two different inputs encode alike.
-type canon struct{ b []byte }
-
-func (c *canon) str(s string) {
-	c.b = append(strconv.AppendInt(append(c.b, 's'), int64(len(s)), 10), ':')
-	c.b = append(c.b, s...)
-}
-func (c *canon) int(n int64) { c.b = append(strconv.AppendInt(append(c.b, 'i'), n, 10), ';') }
-func (c *canon) absent()     { c.b = append(c.b, 'n') }
-func (c *canon) bool(v bool) {
-	if v {
-		c.b = append(c.b, 't')
-	} else {
-		c.b = append(c.b, 'f')
-	}
 }
 
 // Transform is the informers' transform: a clustarr object becomes an
