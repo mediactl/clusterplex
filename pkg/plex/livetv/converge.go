@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	plexapi "github.com/mediactl/clusterplex/pkg/plex/api"
@@ -240,6 +241,12 @@ type Converger struct {
 	HTTP *http.Client
 
 	mu sync.Mutex
+	// ownLoadsOurs is whether the last pass ended with every DVR PMS has a
+	// provider's one DVR on a guide the managers build (onlyBuiltDVRs):
+	// any guide load PMS starts until the next pass is then its own, for a
+	// file whose rename is refused, and FollowOwnLoads cancels it as it
+	// starts. False while a pass runs, which cancels what it must itself.
+	ownLoadsOurs atomic.Bool
 	// saved is, by device id, the lineup and guide hashes last sent to PMS.
 	// In memory only: a restart saves each map and reloads each guide once.
 	saved map[string]savedHashes
@@ -433,6 +440,7 @@ type pass struct {
 func (c *Converger) Run(ctx context.Context, live []Provider) (Result, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.ownLoadsOurs.Store(false)
 	if c.saved == nil {
 		c.saved, c.told, c.held, c.stale = map[string]savedHashes{}, map[string]string{}, map[string]heldLease{}, map[string]staleDVR{}
 		c.emptyReloaded, c.addresses, c.registered = map[string]time.Time{}, map[string]bool{}, map[string]registeredNote{}
@@ -568,6 +576,13 @@ func (c *Converger) Run(ctx context.Context, live []Provider) (Result, error) {
 		res.Status = Pending
 	case waiting, ps.deadDevice, ps.unserved:
 		res.Status = Waiting
+	}
+	// Read again: the pass may have made or deleted a DVR, and a new
+	// DVR's first load is never PMS's own.
+	if c.XMLTVGuides != nil {
+		if dvrs, err := c.PMS.DVRs(ctx); err == nil {
+			c.ownLoadsOurs.Store(onlyBuiltDVRs(dvrs, ps.converging))
+		}
 	}
 	return res, errors.Join(errs...)
 }
@@ -1109,16 +1124,8 @@ func (c *Converger) cancelOwnLoads(ctx context.Context, ps *pass) {
 		return
 	}
 	ps.ownLoads = true
-	for _, d := range ps.dvrs {
-		guide, ours := lineupGuide(d.Lineup), false
-		for _, p := range ps.converging {
-			if p.DVR != nil && sameURL(guide, p.DVR.GuideURI) {
-				ours = true
-			}
-		}
-		if !ours {
-			return
-		}
+	if !onlyBuiltDVRs(ps.dvrs, ps.converging) {
+		return
 	}
 	acts, err := c.PMS.Activities(ctx)
 	if err != nil {
@@ -1134,6 +1141,28 @@ func (c *Converger) cancelOwnLoads(ctx context.Context, ps *pass) {
 		}
 		c.log("Live TV: cancelled PMS's own load of a guide the managers build", "activity", a.UUID)
 	}
+}
+
+// onlyBuiltDVRs is whether every one of dvrs, of which there is at least
+// one, is a converging provider's one DVR (Provider.DVR) on a guide the
+// managers build: PMS's activities do not say whose guide a load is, so
+// only then is any load PMS runs of its own a load of a built guide.
+func onlyBuiltDVRs(dvrs []plexapi.DVR, converging []Provider) bool {
+	if len(dvrs) == 0 {
+		return false
+	}
+	for _, d := range dvrs {
+		guide, ours := lineupGuide(d.Lineup), false
+		for _, p := range converging {
+			if p.DVR != nil && sameURL(guide, p.DVR.GuideURI) {
+				ours = true
+			}
+		}
+		if !ours {
+			return false
+		}
+	}
+	return true
 }
 
 // reopen has this pod's PMS restarted when it serves nothing of a one DVR's

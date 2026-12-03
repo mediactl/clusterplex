@@ -1213,6 +1213,17 @@ XMLTV lineup (a block of clustarr's custom guides, whose device serves
   the guides a build installed are known from their schemas, before the
   converger names them). PMS's later writes
   to the guide are held, as for a built cloud guide.
+- **PMS's own loads are cancelled as they start.** PMS loads a guide on its
+  own account at its start and once a day (at `ButlerStartHour`; no setting
+  stops it), into its SQLite load file, whose rename is then refused. When
+  every DVR PMS has is a provider's one DVR on a built guide (PMS's
+  activities do not say whose guide a load is), the lease holder follows
+  PMS's activity notifications (`/:/eventsource/notifications?filters=activity`)
+  and cancels such a load on its first event, and one already running when
+  the stream opens; a provisioning pass cancels it too, but passes are ten
+  minutes apart, and on talos the nightly load ran three minutes at one and
+  a half cores each day before one came (2026-12-02). Nothing is cancelled
+  while a pass runs, nor once any DVR's guide is PMS's own.
 - **The writer trims what has aired** (`trimAired`, on unless set
   `false`). PMS purges an airing three hours after it ends, every five
   minutes, and on a built guide that purge's deletes are held like every
