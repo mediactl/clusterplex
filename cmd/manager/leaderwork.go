@@ -65,9 +65,6 @@ func (m *Manager) startLeaderWork(ctx context.Context) {
 		go m.watchClustarr(ctx)
 		go m.collectionsLoop(ctx)
 	}
-	if m.Config.Clustarr.ReconcilesUsers() && m.Dynamic != nil {
-		go m.usersLoop(ctx)
-	}
 	if m.Config.LiveTV.Enabled && m.Dynamic != nil {
 		go m.liveTVLoop(ctx)
 	}

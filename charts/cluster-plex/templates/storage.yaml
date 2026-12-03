@@ -63,7 +63,6 @@ data:
         {{- end }}
       clustarr:
         enabled: {{ .Values.plex.clustarr.enabled }}
-        users: {{ ne (toString .Values.plex.clustarr.users) "false" }}
         namespace: {{ include "cluster-plex.clustarrNamespace" . | quote }}
         {{- with .Values.plex.clustarr.tokenSecret }}
         tokenSecret: {{ include "cluster-plex.tpl" (list . $) | quote }}

@@ -120,16 +120,6 @@ rules:
   - apiGroups: ["catalog.clustarr.io"]
     resources: ["plexcollections/status"]
     verbs: ["patch"]
-  {{- if ne (toString .Values.plex.clustarr.users) "false" }}
-  # Plex users: PlexUsers' finalizer by server-side apply (patch) and their
-  # status, and PlexSharings' status (docs: clustarr's plex-users design).
-  - apiGroups: ["catalog.clustarr.io"]
-    resources: ["plexusers", "plexsharings"]
-    verbs: ["get", "list", "watch", "patch"]
-  - apiGroups: ["catalog.clustarr.io"]
-    resources: ["plexusers/status", "plexsharings/status"]
-    verbs: ["patch"]
-  {{- end }}
   # Plex hub layouts: read, and their status alone written (no finalizer).
   - apiGroups: ["catalog.clustarr.io"]
     resources: ["plexhublayouts"]

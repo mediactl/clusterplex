@@ -54,16 +54,6 @@ type ClustarrConfig struct {
 	// refreshing (clustarrwatch.Scheduler.RefreshAtOnce). Unset or 0 is
 	// defaultRefreshAtOnce; negative sends every one as it falls due.
 	RefreshAtOnce int `mapstructure:"refreshAtOnce"`
-	// Users switches the reconciling of clustarr's PlexUsers and
-	// PlexSharings into plex.tv (pkg/plex/users; clustarr's 2026-12-02
-	// plex-users design) beside the collections. Unset is on.
-	Users *bool `mapstructure:"users"`
-}
-
-// ReconcilesUsers reports that the lease holder reconciles PlexUsers and
-// PlexSharings: the integration is on and plex.clustarr.users is not false.
-func (c ClustarrConfig) ReconcilesUsers() bool {
-	return c.Enabled && (c.Users == nil || *c.Users)
 }
 
 // defaultRefreshAtOnce paces clustarr's refreshes one at a time: Plex's

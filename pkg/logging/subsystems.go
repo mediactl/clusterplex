@@ -49,7 +49,6 @@ var Subsystems = []string{
 	"supervisor",
 	"telemetry",
 	"token",
-	"users",
 	"video",
 	"video.lease",
 	"video.worker",
