@@ -75,6 +75,9 @@ type Manager struct {
 	// tokenValid replaces the Plex token check (tests).
 	reconciler sectionReconciler
 	tokenValid func(ctx context.Context, token string) bool
+	// plexTVURL is plex.tv's address for the plex.tv relay; empty is
+	// plex.tv itself (tests).
+	plexTVURL string
 	keysCache
 	// pushed, when set, answers the library routes instead of the watcher
 	// (tests).

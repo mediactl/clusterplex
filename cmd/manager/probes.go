@@ -15,6 +15,7 @@ func (m *Manager) probeHandler() http.Handler {
 	m.registerMaintenance(mux)
 	m.registerScan(mux)
 	m.registerLibrary(mux)
+	m.registerPlexTV(mux)
 	if m.Config.Pprof {
 		registerPprof(mux)
 	}

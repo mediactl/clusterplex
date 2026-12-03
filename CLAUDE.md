@@ -357,6 +357,26 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
     streams on the same row, a sync, ratings and a refresh, a scan, a
     delete, against a stock PMS). Delete `watch`, `clustarrobj` and
     `clustarrlib` once `push` has run on talos.
+- **cluster-plex manages no clustarr resource but the two legacy ones; it
+  relays plex.tv's sharing API instead** (owner, 2026-12-03: "Only clustarr
+  should manage CRDs. Cluster Plex should attempt to look/appear faithful to
+  a plex server, but enhances all of Plex's API endpoints"). No reconciler,
+  informer, finalizer or status write joins PlexCollection's and
+  PlexHubLayout's. clustarr's manager owns its PlexUsers and PlexSharings end
+  to end and shares the server through `/api/v1/plextv`
+  (`cmd/manager/plextv.go`): ten of plex.tv's own paths (the friends, the
+  invites, a share's sections and settings, the owner's account), each
+  answered as plex.tv answers it.
+  - The caller's `X-Plex-Token` must be the server's `PlexOnlineToken`,
+    checked on every hop -- a forwarded request too, so the forwarding header
+    grants nothing -- and `{machine}` must be the server's
+    `MachineIdentifier`.
+  - The lease holder asks plex.tv with that token, `ProcessedMachineIdentifier`
+    as the client; any other pod forwards to it; `block-plex-tv` refuses all
+    of it.
+  - clustarr's half: `app/catalog/controller/plex/users` and
+    `pkg/plex/sharing` (its plex users design, amended 2026-12-03). Proven
+    against a fake plex.tv only; the first call to the real one is unseen.
 - **Only `cmd/remux-worker` and `cmd/video-worker` link ffgo.** The
   manager, shim, proxy and maintenance binaries are static and run from a
   scratch image; ffgo (purego) would make them dynamic.

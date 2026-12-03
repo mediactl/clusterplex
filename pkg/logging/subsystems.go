@@ -26,6 +26,7 @@ var Subsystems = []string{
 	"maintenance",
 	"net",
 	"net.egress",
+	"plextv",
 	"pms",
 	"pms.dlna",
 	"pms.plugin",
