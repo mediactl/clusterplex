@@ -799,6 +799,19 @@ hermetic. The nftables blocklist is only covered by `make test-netns`.
     a collections pass (every 10 min, 60 collections, each section listed
     whole) about 3 s. `plex.goGC` and `--pprof` (`plex.pprof`) are there to
     size and measure the manager; nothing had profiled it before.
+  - **On talos since 2026-12-03 01:19Z**: adbee9d, the branch
+    `deploy/plex-cpu-2026-12-03` (ed3f8ca plus this record's four commits;
+    tag `deployed/2026-12-03-adbee9d`), with plex `goMemLimit` 768MiB and
+    1536Mi, and the Plex database's `shared_buffers` at 128MB (a CNPG
+    rolling restart, about 40 s, Plex serving throughout). Over the first
+    15 minutes PMS ran at 12 millicores and the container at 19 (81 and 93
+    before), and node 33's five-minute bursts to 1.1-1.6 cores were gone;
+    six hours on, PMS 8 and the container 12, plex-0 388 MiB (726 before),
+    the database primary 436 MiB and the replicas about 205 (960, 412 and
+    348 before). A guide rebuilt more often than every 2¾ hours leaves the
+    trim nothing to take, so a trim log quiet for hours is not a stopped
+    trim. `plex.goGC` and `postgres.statementCache` are set in talos's
+    values but inert: the chart talos carries (0.4.1) has neither.
 
 ## Conventions
 
