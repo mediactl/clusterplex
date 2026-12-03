@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/dynamic/dynamicinformer"
@@ -76,6 +78,10 @@ type Watcher struct {
 	// SyncTimeout is how long the informers may take to sync before the
 	// watcher reports it; zero is 2m.
 	SyncTimeout time.Duration
+	// ServedEvery is how often the watcher asks the apiserver whether each
+	// custom resource it follows is still served, and asks again for one
+	// that is not; zero is 30s.
+	ServedEvery time.Duration
 
 	// Library answers the library store's source of a kind clustarr keeps
 	// in Postgres (MediaFile, Episode; clustarr ADR-0024), nil for a kind
@@ -137,7 +143,14 @@ type Watcher struct {
 	// synced is set once the informers have synced: a reconcile before
 	// that would read an empty library (review C4). hadSections records
 	// the sections becoming known, which releases the files that waited.
-	synced      atomic.Bool
+	synced atomic.Bool
+	// unserved holds the custom resources the apiserver does not serve (its
+	// CRD deleted, as when clustarr moves a kind into its library store):
+	// while any is held the watch reads as not synced, so nothing is
+	// projected or deleted from a cache that may be empty because the
+	// resource is gone, not because the library is.
+	unserved    sync.Map
+	apiGVRs     []schema.GroupVersionResource
 	hadSections bool
 	// syncWanted is set when only the pusher can answer what was asked (a
 	// scan of a provisioned library) and cleared by its next sync.
@@ -231,6 +244,12 @@ func (w *Watcher) Run(ctx context.Context) error {
 				return nil, err
 			}
 		}
+		if lw := w.library(gvr); lw == nil {
+			if !w.awaitServed(ctx, gvr) {
+				return nil, ctx.Err()
+			}
+			w.apiGVRs = append(w.apiGVRs, gvr)
+		}
 		start()
 		if !w.waitForSync(ctx, gvr.Resource, inf.HasSynced) {
 			return nil, ctx.Err()
@@ -274,6 +293,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 	w.Logger.Info("the clustarr watch has synced", "namespace", w.Namespace)
 	report(w.Counters.Synced, true)
 	w.synced.Store(true)
+	go w.watchServed(ctx)
 	if w.Projection != nil && w.PMS != nil {
 		go w.followRefreshes(ctx)
 	}
@@ -307,10 +327,13 @@ func (w *Watcher) Run(ctx context.Context) error {
 			w.sched.Flush(ctx)
 			switch {
 			case w.Projection != nil:
-				if now := time.Now(); !now.Before(nextResync) && w.resyncProjection(ctx) {
+				// A resource the apiserver does not serve holds every pass:
+				// its cache may be empty because the resource is gone.
+				ready := w.synced.Load()
+				if now := time.Now(); ready && !now.Before(nextResync) && w.resyncProjection(ctx) {
 					nextResync = now.Add(resync)
 				}
-				if now := time.Now(); !now.Before(nextRatings) && w.resyncRatings(ctx) {
+				if now := time.Now(); ready && !now.Before(nextRatings) && w.resyncRatings(ctx) {
 					nextRatings = now.Add(ratingsEvery)
 				}
 				if !w.hadSections && !w.sectionsUnknown() {
@@ -339,6 +362,84 @@ func (w *Watcher) Run(ctx context.Context) error {
 				w.promoteSeedRetries(time.Now())
 				w.flushSeeds(ctx)
 			}
+		}
+	}
+}
+
+// isServed asks the apiserver for one object of a custom resource: false when
+// it answers NotFound, which is a resource it does not serve and never an
+// empty list. Any other error leaves the question open (true), since the
+// informer reports those through waitForSync.
+func (w *Watcher) isServed(ctx context.Context, gvr schema.GroupVersionResource) bool {
+	_, err := w.Dynamic.Resource(gvr).Namespace(w.Namespace).List(ctx, metav1.ListOptions{Limit: 1})
+	return !apierrors.IsNotFound(err)
+}
+
+func (w *Watcher) servedEvery() time.Duration {
+	if w.ServedEvery > 0 {
+		return w.ServedEvery
+	}
+	return 30 * time.Second
+}
+
+// awaitServed holds a custom resource's informer back until the apiserver
+// serves it, logging at error once and reporting Synced(false); it checks
+// again every ServedEvery. False means ctx ended.
+func (w *Watcher) awaitServed(ctx context.Context, gvr schema.GroupVersionResource) bool {
+	if w.isServed(ctx, gvr) {
+		return true
+	}
+	w.Logger.Error("the apiserver does not serve a resource the clustarr watch follows; nothing is projected "+
+		"or deleted until it does (clustarr keeps this kind in its library store, so run push mode, "+
+		"plex.clustarr.source: push)", "resource", gvr.String(), "namespace", w.Namespace)
+	report(w.Counters.Synced, false)
+	t := time.NewTicker(w.servedEvery())
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+			if w.isServed(ctx, gvr) {
+				w.Logger.Info("the apiserver serves the resource again", "resource", gvr.String())
+				return true
+			}
+		}
+	}
+}
+
+// watchServed follows the served resources after the first sync: while any
+// goes unserved the watch reads as not synced (error logged once per
+// outage), and when every one is back it reads as synced again; the
+// informers relist on their own.
+func (w *Watcher) watchServed(ctx context.Context) {
+	t := time.NewTicker(w.servedEvery())
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		for _, gvr := range w.apiGVRs {
+			_, was := w.unserved.Load(gvr)
+			switch served := w.isServed(ctx, gvr); {
+			case !served && !was:
+				w.unserved.Store(gvr, true)
+				w.synced.Store(false)
+				w.Logger.Error("the apiserver no longer serves a resource the clustarr watch follows; "+
+					"the library is held as it was until it does", "resource", gvr.String(), "namespace", w.Namespace)
+				report(w.Counters.Synced, false)
+			case served && was:
+				w.unserved.Delete(gvr)
+				w.Logger.Info("the apiserver serves the resource again", "resource", gvr.String())
+			}
+		}
+		n := 0
+		w.unserved.Range(func(any, any) bool { n++; return true })
+		if n == 0 && !w.synced.Load() {
+			w.synced.Store(true)
+			report(w.Counters.Synced, true)
 		}
 	}
 }

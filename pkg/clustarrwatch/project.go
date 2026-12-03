@@ -479,7 +479,8 @@ func (w *Watcher) putBackAfterRefresh(ctx context.Context, sections map[string]i
 		// No cache to read them from: Plex's own badges, which the refresh
 		// has just stored, say what the erased columns held.
 		w.fillRatings(ctx, sections)
-	} else {
+	} else if w.synced.Load() {
+		// Not while a resource is unserved: its cache may be empty.
 		want := w.ratingsWanted()
 		for key, section := range sections {
 			w.reconcileRatings(ctx, key, section, want)
