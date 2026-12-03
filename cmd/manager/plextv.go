@@ -35,7 +35,9 @@ import (
 //	PUT    /api/v2/sharings/{id}                         a friend's features and filters
 //	GET    /api/v2/user                                  the owner's account
 //
-// {machine} must be this server's. The caller's X-Plex-Token must be the
+// {machine} must be this server's id, ProcessedMachineIdentifier (what Plex's
+// GET / and plex.tv name it; Preferences.xml's MachineIdentifier is a UUID
+// that is not). The caller's X-Plex-Token must be the
 // server's own plex.tv token -- checked on every hop, a forwarded request
 // too -- and plex.tv is asked with that token by the plex.tv lease holder
 // alone; another pod forwards to it. Nothing is relayed under
@@ -115,9 +117,9 @@ func (m *Manager) relayPlexTV(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if machine := r.PathValue("machine"); machine != "" {
-		mine := m.plexTVPref("MachineIdentifier")
+		mine := m.plexTVPref("ProcessedMachineIdentifier")
 		if mine == "" {
-			http.Error(w, "the server's MachineIdentifier is not known yet", http.StatusServiceUnavailable)
+			http.Error(w, "the server's ProcessedMachineIdentifier is not known yet", http.StatusServiceUnavailable)
 			return
 		}
 		if machine != mine {

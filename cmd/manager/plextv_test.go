@@ -30,7 +30,8 @@ type plexTVRig struct {
 }
 
 // newPlexTVRig is a lease-holding manager whose server is claimed as
-// mach1 with token "server-token", relaying to a fake plex.tv.
+// mach1 (its ProcessedMachineIdentifier; its MachineIdentifier is a UUID
+// that is not its id) with token "server-token", relaying to a fake plex.tv.
 func newPlexTVRig(t *testing.T, prefs string) *plexTVRig {
 	t.Helper()
 	g := &plexTVRig{}
@@ -59,7 +60,7 @@ func newPlexTVRig(t *testing.T, prefs string) *plexTVRig {
 }
 
 const claimedPrefs = `<?xml version="1.0" encoding="utf-8"?>
-<Preferences MachineIdentifier="mach1" ProcessedMachineIdentifier="proc1" PlexOnlineToken="server-token"/>`
+<Preferences MachineIdentifier="0b8f6a52-uuid" ProcessedMachineIdentifier="mach1" PlexOnlineToken="server-token"/>`
 
 func (g *plexTVRig) do(method, path, token, body string, header ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, PlexTVPrefix+path, strings.NewReader(body))
@@ -95,7 +96,7 @@ func TestTheRelayAsksPlexTVWithTheServersOwnToken(t *testing.T) {
 	require.Len(t, seen, 2)
 	assert.Equal(t, relayed{
 		Method: http.MethodPost, Path: "/api/servers/mach1/shared_servers", Body: `{"server_id":"mach1"}`,
-		Token: "server-token", ClientID: "proc1", Product: "cluster-plex", Accept: "application/xml", ContentType: "application/json",
+		Token: "server-token", ClientID: "mach1", Product: "cluster-plex", Accept: "application/xml", ContentType: "application/json",
 	}, seen[0])
 	assert.Equal(t, "/api/v2/sharings/5", seen[1].Path)
 	assert.Equal(t, "allowSync=1&filterMovies=contentRating%3DG%252CPG", seen[1].Query, "the query reaches plex.tv as sent")
@@ -107,13 +108,14 @@ func TestTheRelayRefuses(t *testing.T) {
 		header                     []string
 		want                       int
 	}{
-		"no token":                   {claimedPrefs, http.MethodGet, "/api/users", "", nil, http.StatusUnauthorized},
-		"another token":              {claimedPrefs, http.MethodGet, "/api/users", "a-friends-token", nil, http.StatusUnauthorized},
-		"a forged forward":           {claimedPrefs, http.MethodGet, "/api/users", "a-friends-token", []string{forwardedHeader, "1"}, http.StatusUnauthorized},
-		"another server's sharing":   {claimedPrefs, http.MethodDelete, "/api/servers/other/shared_servers/7", "server-token", nil, http.StatusForbidden},
-		"an id that is no number":    {claimedPrefs, http.MethodPut, "/api/v2/sharings/me", "server-token", nil, http.StatusBadRequest},
-		"a call sharing never makes": {claimedPrefs, http.MethodDelete, "/api/users", "server-token", nil, http.StatusMethodNotAllowed},
-		"a path off the list":        {claimedPrefs, http.MethodGet, "/api/v2/user/privacy", "server-token", nil, http.StatusNotFound},
+		"no token":                      {claimedPrefs, http.MethodGet, "/api/users", "", nil, http.StatusUnauthorized},
+		"another token":                 {claimedPrefs, http.MethodGet, "/api/users", "a-friends-token", nil, http.StatusUnauthorized},
+		"a forged forward":              {claimedPrefs, http.MethodGet, "/api/users", "a-friends-token", []string{forwardedHeader, "1"}, http.StatusUnauthorized},
+		"another server's sharing":      {claimedPrefs, http.MethodDelete, "/api/servers/other/shared_servers/7", "server-token", nil, http.StatusForbidden},
+		"the UUID, which is not the id": {claimedPrefs, http.MethodGet, "/api/servers/0b8f6a52-uuid", "server-token", nil, http.StatusForbidden},
+		"an id that is no number":       {claimedPrefs, http.MethodPut, "/api/v2/sharings/me", "server-token", nil, http.StatusBadRequest},
+		"a call sharing never makes":    {claimedPrefs, http.MethodDelete, "/api/users", "server-token", nil, http.StatusMethodNotAllowed},
+		"a path off the list":           {claimedPrefs, http.MethodGet, "/api/v2/user/privacy", "server-token", nil, http.StatusNotFound},
 		"an unclaimed server": {`<?xml version="1.0" encoding="utf-8"?><Preferences MachineIdentifier="mach1"/>`,
 			http.MethodGet, "/api/users", "server-token", nil, http.StatusServiceUnavailable},
 	} {

@@ -369,8 +369,9 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
   answered as plex.tv answers it.
   - The caller's `X-Plex-Token` must be the server's `PlexOnlineToken`,
     checked on every hop -- a forwarded request too, so the forwarding header
-    grants nothing -- and `{machine}` must be the server's
-    `MachineIdentifier`.
+    grants nothing -- and `{machine}` must be the server's id,
+    `ProcessedMachineIdentifier` (what `GET /` and plex.tv name it; the
+    `MachineIdentifier` preference is a UUID that is not).
   - The lease holder asks plex.tv with that token, `ProcessedMachineIdentifier`
     as the client; any other pod forwards to it; `block-plex-tv` refuses all
     of it.
