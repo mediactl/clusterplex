@@ -1,0 +1,15 @@
+event: ping
+data: {}
+
+event: activity
+data: {"ActivityNotification":{"event":"started","uuid":"1f55dc2d-f431-48a1-b0ab-5d7cee56ccbd","Activity":{"uuid":"1f55dc2d-f431-48a1-b0ab-5d7cee56ccbd","type":"provider.subscriptions.process","cancellable":true,"userID":1,"title":"Processing subscriptions","subtitle":"","progress":0}}}
+
+event: activity
+data: {"ActivityNotification":{"event":"ended","uuid":"1f55dc2d-f431-48a1-b0ab-5d7cee56ccbd","Activity":{"uuid":"1f55dc2d-f431-48a1-b0ab-5d7cee56ccbd","type":"provider.subscriptions.process","cancellable":true,"userID":1,"title":"Processing subscriptions","subtitle":"","progress":100}}}
+
+event: timeline
+data: {"TimelineEntry":{"identifier":"com.plexapp.plugins.library","sectionID":"1","itemID":"7","type":1,"title":"x","state":5,"updatedAt":1}}
+
+event: activity
+data: {"ActivityNotification":{"event":"ended","uuid":"3841f5c1-ecb0-417e-b586-cac19d8367c3","Activity":{"uuid":"3841f5c1-ecb0-417e-b586-cac19d8367c3","type":"provider.subscriptions.process","cancellable":true,"userID":1,"title":"Processing subscriptions","subtitle":"","progress":100}}}
+

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -68,6 +69,9 @@ type fakePMS struct {
 	// counts the reads of a guide's grid.
 	servesGuides bool
 	gridReads    int
+	// streams are the open notification streams; each load PMS starts is
+	// announced on every one (notifyLoad).
+	streams []chan string
 }
 
 func newFakePMS(t *testing.T) (*fakePMS, *plexapi.Client) {
@@ -116,7 +120,55 @@ func (f *fakePMS) endGrab() {
 func (f *fakePMS) startLoad() {
 	f.mu.Lock()
 	f.loading, f.loadOf = true, "pms"
+	f.notifyLoad()
 	f.mu.Unlock()
+}
+
+// notifyLoad announces the running load on every open stream, as PMS's
+// own notifications do (activity.sse, recorded on talos), f.mu held.
+func (f *fakePMS) notifyLoad() {
+	ev := "event: activity\ndata: " + activityJSON("started", "a1", plexapi.ActivityGuideLoad) + "\n\n"
+	for _, s := range f.streams {
+		s <- ev
+	}
+}
+
+// stream serves one notification stream: a ping, then each event sent to
+// it, until the client goes. Only activity is asked for.
+func (f *fakePMS) stream(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("filters") != "activity" || r.Header.Get("X-Plex-Token") != "tok" {
+		f.t.Errorf("fake PMS: a notification stream for %q", r.URL.RawQuery)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	events := make(chan string, 16)
+	f.mu.Lock()
+	f.streams = append(f.streams, events)
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.streams = slices.DeleteFunc(f.streams, func(s chan string) bool { return s == events })
+		f.mu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "text/event-stream")
+	_, _ = io.WriteString(w, "event: ping\ndata: {}\n\n")
+	w.(http.Flusher).Flush()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-events:
+			_, _ = io.WriteString(w, ev)
+			w.(http.Flusher).Flush()
+		}
+	}
+}
+
+// streaming is how many notification streams are open.
+func (f *fakePMS) streaming() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.streams)
 }
 
 // takeCancelled is the loads cancelled since the last look.
@@ -180,6 +232,10 @@ func (f *fakePMS) answer(w http.ResponseWriter, key string, v any) {
 }
 
 func (f *fakePMS) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/:/eventsource/notifications" {
+		f.stream(w, r)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	path, q := r.URL.Path, r.URL.Query()
@@ -448,4 +504,14 @@ func (l *fakeLeases) Annotate(_ context.Context, namespace, name, identity strin
 	}
 	maps.Copy(l.notes[k], annotations)
 	return nil
+}
+
+// activityJSON is one activity notification's data line as PMS writes it
+// on its event stream.
+func activityJSON(event, uuid, typ string) string {
+	b, _ := json.Marshal(map[string]any{"ActivityNotification": map[string]any{
+		"event": event, "uuid": uuid,
+		"Activity": map[string]any{"uuid": uuid, "type": typ, "cancellable": true, "userID": 1, "title": "Refreshing EPG", "subtitle": "", "progress": 0},
+	}})
+	return string(b)
 }

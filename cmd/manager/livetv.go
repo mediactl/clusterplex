@@ -64,6 +64,9 @@ func (m *Manager) liveTVLoop(ctx context.Context) {
 	}
 	if m.xmltv != nil {
 		conv.XMLTVGuides = m.xmltv // nor here
+		// PMS's own loads of a built guide are cancelled as they start,
+		// not a provisioning period later.
+		go conv.FollowOwnLoads(ctx)
 	}
 	changes, unsubscribe := m.liveTV.subscribe()
 	defer unsubscribe()

@@ -290,6 +290,69 @@ func TestPMSsOwnLoadsOfTheOneDVRsGuideAreCancelled(t *testing.T) {
 	})
 }
 
+// A pass cancels PMS's own load of a built guide, but passes are a
+// provisioning period apart: on talos the nightly load ran three minutes at
+// one and a half cores each day before one came (2026-12-02). The holder
+// follows PMS's activity notifications and cancels it as it starts.
+func TestPMSsOwnLoadIsCancelledAsItStarts(t *testing.T) {
+	r := newRig(t)
+	r.conv.XMLTVGuides = &fakeXMLTVGuides{}
+	now := time.Unix(1792540000, 0)
+	r.conv.Now = func() time.Time { return now }
+	p := single(provider(r.block(0), r.block(1)))
+	for i := 0; ; i++ {
+		require.Less(t, i, 40, "no convergence")
+		res, err := r.conv.Run(t.Context(), []livetv.Provider{p})
+		require.NoError(t, err)
+		if res.Status == livetv.Converged {
+			break
+		}
+	}
+	r.pms.takeCancelled()
+	now = now.Add(6 * time.Hour) // long past any save's window
+
+	var cancelled []string
+	took := func() []string {
+		cancelled = append(cancelled, r.pms.takeCancelled()...)
+		return cancelled
+	}
+	follow := func() context.CancelFunc {
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); r.conv.FollowOwnLoads(ctx) }()
+		require.Eventually(t, func() bool { return r.pms.streaming() == 1 }, 5*time.Second, 5*time.Millisecond)
+		return func() { stop(); <-done }
+	}
+
+	stop := follow()
+	r.pms.startLoad()
+	require.Eventually(t, func() bool { return len(took()) == 1 }, 5*time.Second, 5*time.Millisecond,
+		"PMS's own load is cancelled with no pass run")
+	assert.Equal(t, []string{"pms"}, cancelled)
+	stop()
+
+	t.Run("a load running when the stream opens", func(t *testing.T) {
+		cancelled = nil
+		r.pms.startLoad() // no stream open: PMS announces it to nobody
+		stop := follow()
+		defer stop()
+		require.Eventually(t, func() bool { return len(took()) == 1 }, 5*time.Second, 5*time.Millisecond)
+	})
+
+	t.Run("not once another DVR's guide is PMS's own", func(t *testing.T) {
+		cancelled = nil
+		r.pms.addReal()
+		_, err := r.conv.Run(t.Context(), []livetv.Provider{p})
+		require.NoError(t, err)
+		stop := follow()
+		defer stop()
+		r.pms.startLoad()
+		assert.Never(t, func() bool { return len(took()) > 0 }, 300*time.Millisecond, 10*time.Millisecond,
+			"PMS's activities do not say whose guide a load is")
+		r.pms.endLoad()
+	})
+}
+
 // A guide PMS still serves nothing of after the restart is not one it opened
 // too early: PMS is restarted once, never in a loop.
 func TestABuiltGuideStillUnservedAfterTheRestartIsLeft(t *testing.T) {
