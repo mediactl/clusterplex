@@ -61,6 +61,7 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
 | `pkg/plexpush/` | The documents a library's owner posts to `/api/v1/library` (a file with its tracks and item chains, items' ratings and refreshes, a sync) and their conversion into `plexproject.Change`. Names no pusher and reads nothing of clustarr's |
 | `pkg/plexposters/` | The posters clients ask Plex's photo transcoder for, seen by the proxy (clustarr's compact-posters design, 2026-11-27 §5.4). Built so far: `observe` (`plex.compactPosters.mode`), which claims no request and counts what was asked (`clusterplex_poster_requests_total`), and clustarr's pairing list (`Pairs`). Its `Divert` only parses and queues: it is on every poster request's way to Plex |
 | `pkg/plex/collections/` | Reconciling clustarr's PlexCollections into Plex's collections: the filter compiled as Plex Web encodes it, the members, the presentation, the status and finalizer, on the lease holder; and its PlexHubLayouts into each library's managed hubs (`hubs.go`, `hubs_controller.go`) |
+| `pkg/plex/users/` | Reconciling clustarr's PlexUsers into plex.tv shares and invites (`plextv.go`: the owner account's plex.tv API; `pms.go`: the catalog from PMS; `sync.go`: the states and the one invite per generation; `sharing.go`: PlexSharing's catalog and unmanaged list), their status and finalizer, on the lease holder |
 | `pkg/remux/` | Plex Web's DASH streams on the remux pool: classify and parse a shimmed job, the manifest, the fMP4 splitter (`remux`), the cache (`cache`), the ffgo pipeline (`pipeline`), the worker's gRPC server (`worker`), the manager's relay (`relay`) |
 | `cmd/remux-worker/` | The remux pool's binary; links ffgo |
 | `pkg/video/` | Plex's video conversions on the GPU pool (ADR-0010): parse and classify a shimmed job, Plex's segment cuts and lists (`video`), the Lease that counts them (`lease`), the device measure (`gpu`), the ffgo pipeline muxing in memory (`pipeline`), the worker's gRPC server (`worker`), the manager's relay (`relay`) |
@@ -174,6 +175,14 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
     2026-11-10): create, drift put back, members added and removed, poster
     once, mode and order, delete. Not yet proven: hub writes on a claimed
     server, and whether a second Plex pod shows a change without a restart.
+  - **PlexUser and PlexSharing status are cluster-plex's too, and PlexUser's
+    finalizer** (clustarr's `docs/superpowers/specs/2026-12-02-plex-users-design.md`):
+    `pkg/plex/users`, behind the same `plex.clustarr.enabled` and
+    `plex.clustarr.users` (default on), `usersLoop` on the lease holder, field
+    manager `cluster-plex`, finalizer `clusterplex.io/plex-user`. It talks to
+    plex.tv for sharing with the server's account token, only from the
+    lease holder; it never changes a share or invite no PlexUser declares (PlexSharing's `status.unmanaged` only lists
+    them) and sends at most one invite per generation.
 - **A library's hubs are clustarr's PlexHubLayouts, and a library is
   renamed through `formerNames`** (owner, 2026-11-16;
   `docs/superpowers/specs/2026-11-16-plex-hub-layout-design.md`, the

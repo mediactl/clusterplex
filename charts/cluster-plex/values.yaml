@@ -138,6 +138,14 @@ plex:
     # fetched though its address is private. Empty refuses those images;
     # images on public https hosts are fetched either way.
     uiURL: ""
+    # With the integration on, the lease holder also reconciles clustarr's
+    # PlexUsers into plex.tv (invites, shares, features and rating filters;
+    # a user's finalizer removes the share) and writes their status and
+    # PlexSharings' (the server's libraries with their content ratings, and
+    # the shares no PlexUser declares). It talks to plex.tv with the server's
+    # account token and never changes a share no PlexUser declares. false
+    # turns it off and grants no RBAC for it.
+    users: true
     # How many of the metadata refreshes clustarr's changes ask of Plex are
     # sent at a time: the next goes only once Plex has finished refreshing
     # an item, a newly added item's first. 1 keeps a wave (a clustarr
