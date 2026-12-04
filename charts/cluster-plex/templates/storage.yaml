@@ -50,6 +50,7 @@ data:
           language: {{ .language | default "en-US" | quote }}
           locations: {{ toJson .locations }}
           switchAgent: {{ .switchAgent | default false }}
+          native: {{ .native | default false }}
           {{- with .formerNames }}
           formerNames: {{ toJson . }}
           {{- end }}

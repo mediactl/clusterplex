@@ -457,6 +457,11 @@ plex:
       formerNames: [Clustarr Movies]
       preferences:
         - {name: useSeasonTitles, value: 0}
+    - name: Music
+      type: artist
+      provider: tv.plex.agents.nfo.music
+      locations: [/media/music]
+      native: true
   clustarr:
     enabled: true
     namespace: clustarr-system
@@ -466,7 +471,9 @@ plex:
 	c, err := loadConfig([]string{"--config", path})
 	require.NoError(t, err)
 	assert.Equal(t, []plexprovision.ProviderRef{{URI: "http://clustarr-ui.clustarr-system.svc:8080/plex/movies"}}, c.Provision.Providers)
-	require.Len(t, c.Provision.Libraries, 1)
+	require.Len(t, c.Provision.Libraries, 2)
+	assert.True(t, c.Provision.Libraries[1].Native, "a music library is read as native")
+	assert.Equal(t, []string{"Movies"}, c.Provision.LibraryNames(), "and is none the projection owns")
 	assert.True(t, c.Provision.Libraries[0].SwitchAgent, "camelCase keys survive viper's lowercasing")
 	assert.Equal(t, []string{"/media/movies"}, c.Provision.Libraries[0].Locations)
 	assert.Equal(t, []string{"Clustarr Movies"}, c.Provision.Libraries[0].FormerNames, "a former name keeps its case")
@@ -490,13 +497,14 @@ func TestProvisioningIsOffWhenNothingIsDeclared(t *testing.T) {
 func TestConfigRefusesAClustarrWatchItCannotUse(t *testing.T) {
 	podIdentity(t)
 	for name, body := range map[string]string{
-		"no namespace":             "plex:\n  clustarr:\n    enabled: true\n    pathMappings: [{clustarr: /data, plex: /media}]\n",
-		"no mappings":              "plex:\n  clustarr:\n    enabled: true\n    namespace: c\n",
-		"relative mapping":         "plex:\n  clustarr:\n    enabled: true\n    namespace: c\n    pathMappings: [{clustarr: data, plex: /media}]\n",
-		"duplicate clustarr side":  "plex:\n  clustarr:\n    enabled: true\n    namespace: c\n    pathMappings: [{clustarr: /data, plex: /a}, {clustarr: /data/, plex: /b}]\n",
-		"library without type":     "plex:\n  libraries:\n    - {name: M, provider: p, locations: [/media]}\n",
-		"former name twice":        "plex:\n  libraries:\n    - {name: M, type: movie, provider: p, locations: [/media], formerNames: [Old]}\n    - {name: T, type: show, provider: p, locations: [/tv], formerNames: [Old]}\n",
-		"fixed library preference": "plex:\n  libraries:\n    - {name: M, type: movie, provider: p, locations: [/media], preferences: [{name: enableBIFGeneration, value: 1}]}\n",
+		"no namespace":              "plex:\n  clustarr:\n    enabled: true\n    pathMappings: [{clustarr: /data, plex: /media}]\n",
+		"no mappings":               "plex:\n  clustarr:\n    enabled: true\n    namespace: c\n",
+		"relative mapping":          "plex:\n  clustarr:\n    enabled: true\n    namespace: c\n    pathMappings: [{clustarr: data, plex: /media}]\n",
+		"duplicate clustarr side":   "plex:\n  clustarr:\n    enabled: true\n    namespace: c\n    pathMappings: [{clustarr: /data, plex: /a}, {clustarr: /data/, plex: /b}]\n",
+		"library without type":      "plex:\n  libraries:\n    - {name: M, provider: p, locations: [/media]}\n",
+		"former name twice":         "plex:\n  libraries:\n    - {name: M, type: movie, provider: p, locations: [/media], formerNames: [Old]}\n    - {name: T, type: show, provider: p, locations: [/tv], formerNames: [Old]}\n",
+		"fixed library preference":  "plex:\n  libraries:\n    - {name: M, type: movie, provider: p, locations: [/media], preferences: [{name: enableBIFGeneration, value: 1}]}\n",
+		"artist library not native": "plex:\n  libraries:\n    - {name: M, type: artist, provider: tv.plex.agents.nfo.music, locations: [/music]}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadConfig([]string{"--config", writeConfig(t, body)})

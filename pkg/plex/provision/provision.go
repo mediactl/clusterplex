@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 
 	plexapi "github.com/mediactl/clusterplex/pkg/plex/api"
@@ -47,6 +48,18 @@ type Library struct {
 	// because viper lowercases map keys and Plex's are case sensitive. The
 	// analysis settings are fixed and refused here.
 	Preferences []Preference `mapstructure:"preferences"`
+	// Native makes the library one Plex scans and matches itself, with
+	// one of its built-in agents: Provider is the agent's identifier
+	// (tv.plex.agents.nfo.music), not a provider's root. cluster-plex
+	// creates the section and keeps its name, agent and preferences, and
+	// owns nothing in it: the projection writes no row there, the seeder
+	// seeds no file and the scan route leaves its scans to Plex, and the
+	// analysis settings are Plex's to keep. It is how a music library
+	// (type "artist") is made: PMS takes a custom provider for movies and
+	// shows alone, so clustarr's artists, albums and audiobooks reach Plex
+	// as files and the NFO files clustarr writes beside them (clustarr's
+	// 2026-12-03 parity audit).
+	Native bool `mapstructure:"native"`
 }
 
 // Preference is one library setting, by Plex's id for it.
@@ -70,7 +83,18 @@ const (
 	Errored   Result = "error"
 )
 
-var scanners = map[string]string{"movie": "Plex Movie", "show": "Plex TV Series"}
+var scanners = map[string]string{"movie": "Plex Movie", "show": "Plex TV Series", "artist": "Plex Music"}
+
+// projectedTypes are the section types the projection writes: a library
+// of another type is native or nothing.
+var projectedTypes = map[string]bool{"movie": true, "show": true}
+
+// builtInAgent reports one of Plex's own agents, which a native library
+// names: never a custom provider's, which Plex numbers under
+// tv.plex.agents.custom.
+func builtInAgent(id string) bool {
+	return strings.HasPrefix(id, "tv.plex.agents.") && !strings.HasPrefix(id, "tv.plex.agents.custom.")
+}
 
 // Validate checks what can be checked without asking anyone.
 func (c Config) Validate() error {
@@ -105,11 +129,18 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("library %q: declared twice", l.Name))
 		}
 		seen[l.Name] = true
-		if _, ok := scanners[l.Type]; !ok {
-			errs = append(errs, fmt.Errorf("library %q: type %q is not movie or show", l.Name, l.Type))
+		_, scanned := scanners[l.Type]
+		switch {
+		case l.Native && !scanned:
+			errs = append(errs, fmt.Errorf("library %q: type %q is not movie, show or artist", l.Name, l.Type))
+		case !l.Native && !projectedTypes[l.Type]:
+			errs = append(errs, fmt.Errorf("library %q: type %q is not movie or show (an artist library is native)", l.Name, l.Type))
 		}
-		if l.Provider == "" {
+		switch {
+		case l.Provider == "":
 			errs = append(errs, fmt.Errorf("library %q: missing provider", l.Name))
+		case l.Native && !builtInAgent(l.Provider):
+			errs = append(errs, fmt.Errorf("library %q: a native library's provider is one of Plex's built-in agents (tv.plex.agents.*), not %q", l.Name, l.Provider))
 		}
 		if len(l.Locations) == 0 {
 			errs = append(errs, fmt.Errorf("library %q: no locations", l.Name))
@@ -123,7 +154,7 @@ func (c Config) Validate() error {
 			switch _, fixed := analysisSettings[pref.Name]; {
 			case pref.Name == "":
 				errs = append(errs, fmt.Errorf("library %q: a preference is missing its name", l.Name))
-			case fixed:
+			case fixed && !l.Native:
 				errs = append(errs, fmt.Errorf("library %q: preference %q is fixed: clustarr probes and detects, so Plex analyses nothing itself", l.Name, pref.Name))
 			}
 		}
@@ -131,32 +162,39 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// ProviderFor is the provider of the first library of a section type, or "".
+// ProviderFor is the provider of the first projected library of a section
+// type, or "".
 func (c Config) ProviderFor(sectionType string) string {
 	for _, l := range c.Libraries {
-		if l.Type == sectionType {
+		if l.Type == sectionType && !l.Native {
 			return l.Provider
 		}
 	}
 	return ""
 }
 
-// LibraryNames are the configured libraries' names: the only ones the
-// seeder writes into (ADR 0006).
+// LibraryNames are the projected libraries' names: the only ones the
+// seeder writes into (ADR 0006). A native library is not one.
 func (c Config) LibraryNames() []string {
 	var out []string
 	for _, l := range c.Libraries {
+		if l.Native {
+			continue
+		}
 		out = append(out, l.Name)
 	}
 	return out
 }
 
-// LibraryTitles are every title a configured library has or had: each
+// LibraryTitles are every title a projected library has or had: each
 // name, then its former names. The seeder writes into a library under any
 // of them, so a file seeds before the rename as after it.
 func (c Config) LibraryTitles() []string {
 	var out []string
 	for _, l := range c.Libraries {
+		if l.Native {
+			continue
+		}
 		out = append(out, l.Name)
 		out = append(out, l.FormerNames...)
 	}
@@ -207,7 +245,7 @@ type Provisioner struct {
 	keys map[string]string
 }
 
-// Keys is each configured library's section key, as Plex numbers them,
+// Keys is each projected library's section key, as Plex numbers them,
 // from the last run that listed the sections; nil before one. The
 // projection (pkg/plexproject) owns sections by these ids, never by name,
 // so a renamed library keeps working.
@@ -229,7 +267,7 @@ func (p *Provisioner) Keys() map[string]string {
 func (p *Provisioner) recordKeys(sections []plexapi.Section, conflicted map[string]bool) {
 	keys := map[string]string{}
 	for _, lib := range p.Config.Libraries {
-		if conflicted[lib.Name] {
+		if conflicted[lib.Name] || lib.Native {
 			continue
 		}
 		for _, s := range sections {
@@ -300,6 +338,24 @@ func (p *Provisioner) Run(ctx context.Context) (Result, error) {
 	var ensured []Library
 	conflicted := map[string]bool{}
 	for _, lib := range p.Config.Libraries {
+		if lib.Native {
+			// A built-in agent's group is Plex's own, never created.
+			group, ok := groups[lib.Provider]
+			if !ok {
+				errs = append(errs, fmt.Errorf("library %q: Plex has no agent %q", lib.Name, lib.Provider))
+				continue
+			}
+			ok, err := p.ensureLibrary(ctx, log, lib, group, sections)
+			switch {
+			case err != nil:
+				errs = append(errs, err)
+			case ok:
+				ensured = append(ensured, lib)
+			default:
+				conflicted[lib.Name] = true
+			}
+			continue
+		}
 		if _, ok := roots[lib.Provider]; !ok {
 			if pending {
 				continue // its root may be the one not answering yet
@@ -494,7 +550,8 @@ var sectionDefaults = map[string]string{
 // ensureSectionSettings writes the library's settings that are not as
 // wanted yet, and nothing when all are: sectionDefaults, then the
 // library's own Preferences, then analysisSettings, which nothing
-// overrides.
+// overrides. A native library is not sent analysisSettings: Plex analyses
+// its files, which clustarr neither probes into it nor seeds.
 func (p *Provisioner) ensureSectionSettings(ctx context.Context, log *slog.Logger, lib Library, sections []plexapi.Section) error {
 	i := slices.IndexFunc(sections, func(s plexapi.Section) bool { return s.Title == lib.Name })
 	if i < 0 {
@@ -513,7 +570,9 @@ func (p *Provisioner) ensureSectionSettings(ctx context.Context, log *slog.Logge
 		}
 		wanted[pref.Name] = boolish(pref.Value)
 	}
-	maps.Copy(wanted, analysisSettings)
+	if !lib.Native {
+		maps.Copy(wanted, analysisSettings)
+	}
 	set := map[string]string{}
 	for pref, want := range wanted {
 		if v, ok := have[pref]; ok && boolish(v) != want {

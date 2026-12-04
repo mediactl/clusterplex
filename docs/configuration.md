@@ -666,7 +666,7 @@ plex:
     - uri: http://clustarr-ui.clustarr-system.svc:8080/plex/tv
   libraries:
     - name: Movies
-      type: movie            # movie | show
+      type: movie            # movie | show (artist: native only)
       provider: tv.plex.agents.custom.clustarr.movies
       language: en-US
       locations: [/media/movies]
@@ -674,6 +674,11 @@ plex:
       formerNames: [Clustarr Movies]   # titles the library had before
       preferences:            # the library's own settings, by Plex's id
         - {name: enableCinemaTrailers, value: "0"}
+    - name: Music
+      type: artist
+      provider: tv.plex.agents.nfo.music   # a built-in agent
+      locations: [/media/music]
+      native: true            # Plex scans and matches it; nothing projected
   clustarr:
     enabled: true
     namespace: clustarr-system
@@ -705,6 +710,19 @@ plex:
   the manager logs it. With `switchAgent` set, the library is moved onto the
   agent and force-refreshed, since Plex otherwise applies a new agent only to
   items added afterwards.
+- **A native library is Plex's own** (`native: true`). PMS takes a custom
+  metadata provider for movie and show libraries only: it refuses one for a
+  music library's artist, album and track types. So a music library (type
+  `artist`) is declared native on one of Plex's built-in agents --
+  `tv.plex.agents.nfo.music`, which reads the `artist.nfo` and `album.nfo`
+  files clustarr writes beside the files, MusicBrainz ids included -- and
+  the section is created as Plex Web creates one (type 8, scanner Plex
+  Music, the agent's own group; no provider registered, no group created).
+  cluster-plex owns nothing in it: the projection writes no row there, the
+  seeder seeds no file, the scan route leaves its scans to Plex, and its
+  analysis settings are left as Plex has them. `name`, `formerNames`,
+  `switchAgent` and `preferences` work as for any library. A library that
+  is not native is a movie or show library on a custom provider.
 - **A library is renamed in place through `formerNames`.** A library is
   found by its `name`, so changing only the name would create a second,
   empty library beside the old one. List the old title under `formerNames`

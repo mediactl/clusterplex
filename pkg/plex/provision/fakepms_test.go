@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +23,8 @@ type fakePMS struct {
 	sections  []plexapi.Section
 	prefs     map[string]map[string]string // section key -> its advanced settings
 	writes    []string
-	down      bool // answer every call 502, as a Plex that is not up yet reads
+	created   []url.Values // each section creation's query
+	down      bool         // answer every call 502, as a Plex that is not up yet reads
 }
 
 func (f *fakePMS) server(t *testing.T) *plexapi.Client {
@@ -78,7 +80,8 @@ func (f *fakePMS) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"MediaContainer": map[string]any{"Directory": f.sections}})
 	case r.Method == http.MethodPost && r.URL.Path == "/library/sections/all":
 		write()
-		typ := map[string]string{"1": "movie", "2": "show"}[q.Get("type")]
+		f.created = append(f.created, q)
+		typ := map[string]string{"1": "movie", "2": "show", "8": "artist"}[q.Get("type")]
 		var locs []plexapi.Location
 		for _, l := range q["locations"] {
 			locs = append(locs, plexapi.Location{Path: l})

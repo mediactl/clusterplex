@@ -77,7 +77,7 @@ type Section struct {
 	Location []Location `json:"Location"`
 }
 
-// NewSection is a library to create. Type is "movie" or "show".
+// NewSection is a library to create. Type is "movie", "show" or "artist".
 type NewSection struct {
 	Name, Type, Agent, Scanner, Language string
 	GroupID                              int
@@ -85,7 +85,7 @@ type NewSection struct {
 }
 
 // sectionTypes are the numeric types /library/sections/all takes.
-var sectionTypes = map[string]int{"movie": 1, "show": 2}
+var sectionTypes = map[string]int{"movie": 1, "show": 2, "artist": 8}
 
 // Providers lists the registered metadata providers.
 func (c *Client) Providers(ctx context.Context) ([]Provider, error) {

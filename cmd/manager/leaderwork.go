@@ -269,7 +269,7 @@ func (m *Manager) watchClustarr(ctx context.Context) {
 			DB: m.pool, Seeder: seeder, Refresh: w, Logger: logging.SubsystemLogger(m.Logger, "projection"),
 			Files: &plexproject.DiskFiles{},
 		}
-		if len(m.Config.Provision.Libraries) > 0 {
+		if len(m.Config.Provision.LibraryNames()) > 0 {
 			// Provisioning reports the sections it owns. Until it has,
 			// a change in a clustarr library waits rather than reaching
 			// Plex; with no libraries to provision there is nothing to

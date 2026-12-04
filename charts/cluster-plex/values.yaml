@@ -81,7 +81,13 @@ plex:
   # titled name, is renamed in place (never a second library created), and
   # a PlexCollection or PlexHubLayout naming the library by one still finds
   # it. Two candidates are a conflict: logged, reported as drifted, nothing
-  # changed.
+  # changed. native: true makes a library Plex scans and matches itself, on
+  # one of its built-in agents (provider is the agent, never a custom
+  # provider's): cluster-plex creates the section and owns nothing in it --
+  # no projection, no seeding, no scan diversion, Plex's own analysis
+  # settings. A music library (type: artist) is always native: PMS takes a
+  # custom provider for movies and shows alone, so clustarr's music and
+  # audiobooks are matched by Plex's NFO agent from the NFOs clustarr writes.
   libraries: []
   #  - name: Movies
   #    formerNames: [Clustarr Movies]
@@ -93,6 +99,11 @@ plex:
   #    preferences:
   #      - name: enableCinemaTrailers
   #        value: "0"
+  #  - name: Music
+  #    type: artist
+  #    provider: tv.plex.agents.nfo.music
+  #    locations: [/media/music]
+  #    native: true
   # Follow a clustarr install: rescan what its files change and refresh
   # what its metadata changes. Grants get/list/watch on its catalog in
   # that namespace, and the token Secret below when one is named.
