@@ -722,7 +722,14 @@ plex:
   seeder seeds no file, the scan route leaves its scans to Plex, and its
   analysis settings are left as Plex has them. `name`, `formerNames`,
   `switchAgent` and `preferences` work as for any library. A library that
-  is not native is a movie or show library on a custom provider.
+  is not native is a movie or show library on a custom provider. Plex's
+  own `tv.plex.agents.music`, on every PMS, takes an artist by the
+  MusicBrainz id in its artist.nfo and the art beside the files, but shows
+  Plex's text; the NFO agent shows clustarr's, and is listed only on a
+  claimed server (PMS 1.43.5.11079, 2026-12-03). An audiobook library wants
+  `enableTrackOffsets` and `respectTags` on (each part's progress kept, the
+  titles from the tags). Nothing asks Plex to scan a native section but the
+  nightly refresh CronJob.
 - **A library is renamed in place through `formerNames`.** A library is
   found by its `name`, so changing only the name would create a second,
   empty library beside the old one. List the old title under `formerNames`
