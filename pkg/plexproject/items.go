@@ -162,10 +162,7 @@ func liveItem(ctx context.Context, tx pgx.Tx, section, id int64, t ItemType) (it
 // old hash lost them (talos, 2026-11-01: 72 movies that gained their
 // edition). It reports such a row, which needs that refresh.
 func keyItem(ctx context.Context, tx pgx.Tx, r itemRow, n Node, now time.Time) (rehashed bool, err error) {
-	guid := n.GUID
-	if r.edition == n.Edition && BaseGUID(r.guid) == BaseGUID(n.GUID) && strings.Contains(r.guid, editionMarker) == (n.Edition != "") {
-		guid = r.guid
-	}
+	guid := keyedGUID(r, n)
 	if guid == r.guid && r.edition == n.Edition && !r.trashed {
 		return false, nil
 	}
@@ -257,4 +254,13 @@ func trashIfEmpty(ctx context.Context, tx pgx.Tx, item, now int64) error {
 		id = *parent
 	}
 	return nil
+}
+
+// keyedGUID is the guid keyItem leaves on a row found for n: the row's own
+// when only PMS's escaping of the edition differs, else the node's.
+func keyedGUID(r itemRow, n Node) string {
+	if r.edition == n.Edition && BaseGUID(r.guid) == BaseGUID(n.GUID) && strings.Contains(r.guid, editionMarker) == (n.Edition != "") {
+		return r.guid
+	}
+	return n.GUID
 }

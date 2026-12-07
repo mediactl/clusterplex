@@ -38,6 +38,11 @@ type Projection interface {
 	DeleteFile(ctx context.Context, section int64, fileUID string, keep []string) (int, error)
 	Stamps(ctx context.Context, section int64) (map[string]string, error)
 	FillRatingsFromBadges(ctx context.Context, section int64) (int64, error)
+	// The three a dry run needs (push.go): what Apply, DeleteFile and
+	// ReconcileRatings would do, each read-only.
+	Plan(ctx context.Context, section, location int64, c plexproject.Change) (plexproject.ChangePlan, error)
+	CountFile(ctx context.Context, section int64, fileUID string, keep []string) (int, error)
+	PlanRatings(ctx context.Context, section int64, want map[string]plexproject.Rating, limit int) ([]plexproject.RatingChange, int, error)
 }
 
 // SectionIDs are a provisioned section's database ids: library_sections.id

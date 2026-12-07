@@ -119,6 +119,27 @@ func (r *recordingProjector) DeleteFile(_ context.Context, section int64, fileUI
 	return r.fileRows[fmt.Sprintf("%d:%s", section, fileUID)], nil
 }
 
+func (r *recordingProjector) CountFile(_ context.Context, section int64, fileUID string, keep []string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, fmt.Sprintf("countfile:%d:%s:%s", section, fileUID, strings.Join(keep, ",")))
+	return r.fileRows[fmt.Sprintf("%d:%s", section, fileUID)], nil
+}
+
+func (r *recordingProjector) Plan(_ context.Context, section, _ int64, c plexproject.Change) (plexproject.ChangePlan, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, fmt.Sprintf("plan:%d:%s", section, c.UID))
+	return plexproject.ChangePlan{UID: c.UID, Item: plexproject.ItemPlan{State: plexproject.PlanMatched}}, nil
+}
+
+func (r *recordingProjector) PlanRatings(_ context.Context, section int64, want map[string]plexproject.Rating, limit int) ([]plexproject.RatingChange, int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, fmt.Sprintf("planratings:%d:%d", section, len(want)))
+	return []plexproject.RatingChange{{Section: section, ID: 7, GUID: "plex://movie/1"}}, 1, nil
+}
+
 func (r *recordingProjector) Stamps(_ context.Context, section int64) (map[string]string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

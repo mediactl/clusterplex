@@ -22,6 +22,7 @@ import (
 // routes handed it and answers what it is given.
 type fakeLibrary struct {
 	applied []plexproject.Change
+	planned []plexproject.Change
 	path    string
 	removed []string
 	items   []clustarrwatch.PushedItem
@@ -56,6 +57,28 @@ func (f *fakeLibrary) TellItems(_ context.Context, items []clustarrwatch.PushedI
 func (f *fakeLibrary) SyncPushed(_ context.Context, files []clustarrwatch.SyncedFile, force bool) (clustarrwatch.PushedSync, error) {
 	f.synced, f.force = files, force
 	return clustarrwatch.PushedSync{Needed: []string{"b"}, Deleted: 1, Current: 1}, f.err
+}
+
+func (f *fakeLibrary) PlanPushed(_ context.Context, id, path string, build func(string) ([]plexproject.Change, error)) (clustarrwatch.PlannedFile, error) {
+	if f.err != nil {
+		return clustarrwatch.PlannedFile{}, f.err
+	}
+	changes, err := build("/media" + strings.TrimPrefix(path, "/data/media"))
+	if err != nil {
+		return clustarrwatch.PlannedFile{}, err
+	}
+	f.planned = changes
+	return clustarrwatch.PlannedFile{Section: "1", Changes: []plexproject.ChangePlan{{UID: id}}, WouldRemove: 3}, nil
+}
+
+func (f *fakeLibrary) PlanItems(_ context.Context, items []clustarrwatch.PushedItem) (clustarrwatch.PlannedItems, error) {
+	f.items = items
+	return clustarrwatch.PlannedItems{RatingRows: 2, Refreshes: 1, Changes: []plexproject.RatingChange{}}, f.err
+}
+
+func (f *fakeLibrary) PlanSync(_ context.Context, files []clustarrwatch.SyncedFile, force bool) (clustarrwatch.PlannedSync, error) {
+	f.synced, f.force = files, force
+	return clustarrwatch.PlannedSync{Needed: []string{"b"}, Deleted: 2, Current: 1, DryRun: true, WouldDelete: []string{"x", "y"}}, f.err
 }
 
 func (f *fakeLibrary) SyncWanted() bool { return f.wanted }
@@ -239,4 +262,56 @@ func TestANonHolderForwardsTheLibraryToTheLeaseHolder(t *testing.T) {
 	rr = httptest.NewRecorder()
 	m.probeHandler().ServeHTTP(rr, r)
 	require.Equal(t, http.StatusConflict, rr.Code, "the lease moved meanwhile: not forwarded again")
+}
+
+// A dry run is answered under watch, where the same request without it is
+// refused: the plan, the counts and the list come back with "dryRun":true,
+// and nothing is applied, told, removed or synced.
+func TestADryRunIsAnsweredUnderWatchAndTheRealCallIsStillRefused(t *testing.T) {
+	lib := &fakeLibrary{wanted: true}
+	m := pushedManager(lib)
+	m.Config.Clustarr.Source = "" // watch, as talos runs
+
+	for _, tc := range []struct{ method, target, body string }{
+		{http.MethodPut, "/api/v1/library/files/f1", fileDoc},
+		{http.MethodPut, "/api/v1/library/items", `{"items":[{"type":"movie","guids":["plex://movie/1"],"rating":8.7}]}`},
+		{http.MethodPost, "/api/v1/library/sync", `{"files":[{"id":"a","version":"v1"}]}`},
+	} {
+		rr := call(m, tc.method, tc.target, tc.body)
+		require.Equal(t, http.StatusConflict, rr.Code, tc.target+" without dryRun")
+		rr = call(m, tc.method, tc.target+"?dryRun=false", tc.body)
+		require.Equal(t, http.StatusConflict, rr.Code, tc.target+" with dryRun=false")
+	}
+	require.Empty(t, lib.applied)
+	require.Nil(t, lib.synced)
+	require.Nil(t, lib.items)
+
+	rr := call(m, http.MethodPut, "/api/v1/library/files/f1?dryRun=true", fileDoc)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.JSONEq(t, `{"dryRun":true,"syncWanted":true,"plan":{"section":"1","wouldRemove":3,"changes":[
+		{"uid":"f1","current":false,"item":{"state":"","chain":null},"media":{"state":""},"streams":{"state":""},
+		 "stamp":{"changes":false,"seedKeyTo":"","itemKeyTo":""},"refresh":false,"refreshItems":0,
+		 "retiresMedia":false,"trashesItems":0,"removesSuperseded":0}]}}`, rr.Body.String())
+	require.NotEmpty(t, lib.planned, "the document was converted as a real PUT converts it")
+	require.Empty(t, lib.applied)
+
+	rr = call(m, http.MethodPut, "/api/v1/library/items?dryRun=true", `{"items":[{"type":"movie","guids":["plex://movie/1"],"rating":8.7}]}`)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.JSONEq(t, `{"dryRun":true,"syncWanted":true,"ratingRows":2,"refreshes":1,"changes":[]}`, rr.Body.String())
+
+	rr = call(m, http.MethodPost, "/api/v1/library/sync?dryRun=true&force=true", `{"files":[{"id":"a","version":"v1"}]}`)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.JSONEq(t, `{"dryRun":true,"syncWanted":true,"needed":["b"],"deleted":2,"current":1,"wouldDelete":["x","y"]}`, rr.Body.String())
+	require.True(t, lib.force)
+
+	// The same checks: an invalid document is a 400, a bad flag too, and a
+	// route with no dry run says so.
+	require.Equal(t, http.StatusBadRequest, call(m, http.MethodPut, "/api/v1/library/files/f1?dryRun=true", `{"version":"v","path":"/p"}`).Code)
+	require.Equal(t, http.StatusBadRequest, call(m, http.MethodPut, "/api/v1/library/items?dryRun=maybe", `{"items":[]}`).Code)
+	require.Equal(t, http.StatusBadRequest, call(m, http.MethodDelete, "/api/v1/library/files/f1?dryRun=true", "").Code)
+	lib.err = clustarrwatch.ErrSyncRefused
+	require.Equal(t, http.StatusConflict, call(m, http.MethodPost, "/api/v1/library/sync?dryRun=true", `{"files":[]}`).Code, "refused as a sync is")
+
+	m.tokenValid = func(context.Context, string) bool { return false }
+	require.Equal(t, http.StatusUnauthorized, call(m, http.MethodPut, "/api/v1/library/files/f1?dryRun=true", fileDoc).Code, "the same auth")
 }

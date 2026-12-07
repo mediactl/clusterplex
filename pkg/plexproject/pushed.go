@@ -20,32 +20,52 @@ import (
 // goes: the file was deleted, or is in another section now. It reports
 // how many rows it removed.
 func (p *Projector) DeleteFile(ctx context.Context, section int64, fileUID string, keep []string) (int, error) {
-	// A uid holds none of LIKE's wildcards: the pushed routes refuse an id
-	// that could (plexpush), and clustarr's is a UUID.
-	rows, err := p.DB.Query(ctx, `SELECT DISTINCT coalesce(extra_data, '') FROM media_items
-		WHERE library_section_id = $1 AND deleted_at IS NULL AND (extra_data LIKE $2 OR extra_data LIKE $3)`,
-		section, `%"`+FileUIDKey+`":"`+fileUID+`"%`, `%"`+FileUIDKey+`":"`+fileUID+`#%`)
+	uids, err := p.fileRows(ctx, section, fileUID, keep)
 	if err != nil {
-		return 0, fmt.Errorf("plexproject: rows of file %s: %w", fileUID, err)
-	}
-	uids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, fmt.Errorf("plexproject: rows of file %s: %w", fileUID, err)
+		return 0, err
 	}
 	removed := 0
-	seen := map[string]bool{}
-	for _, extra := range uids {
-		uid := extraMap(extra)[FileUIDKey]
-		if uid == "" || seen[uid] || slices.Contains(keep, uid) {
-			continue
-		}
-		seen[uid] = true
+	for _, uid := range uids {
 		if err := p.Delete(ctx, section, uid); err != nil {
 			return removed, err
 		}
 		removed++
 	}
 	return removed, nil
+}
+
+// CountFile is how many rows DeleteFile would remove, and removes none.
+func (p *Projector) CountFile(ctx context.Context, section int64, fileUID string, keep []string) (int, error) {
+	uids, err := p.fileRows(ctx, section, fileUID, keep)
+	return len(uids), err
+}
+
+// fileRows are the stamps of the file's live media rows in the section but
+// those in keep, each once.
+func (p *Projector) fileRows(ctx context.Context, section int64, fileUID string, keep []string) ([]string, error) {
+	// A uid holds none of LIKE's wildcards: the pushed routes refuse an id
+	// that could (plexpush), and clustarr's is a UUID.
+	rows, err := p.DB.Query(ctx, `SELECT DISTINCT coalesce(extra_data, '') FROM media_items
+		WHERE library_section_id = $1 AND deleted_at IS NULL AND (extra_data LIKE $2 OR extra_data LIKE $3)`,
+		section, `%"`+FileUIDKey+`":"`+fileUID+`"%`, `%"`+FileUIDKey+`":"`+fileUID+`#%`)
+	if err != nil {
+		return nil, fmt.Errorf("plexproject: rows of file %s: %w", fileUID, err)
+	}
+	extras, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("plexproject: rows of file %s: %w", fileUID, err)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, extra := range extras {
+		uid := extraMap(extra)[FileUIDKey]
+		if uid == "" || seen[uid] || slices.Contains(keep, uid) {
+			continue
+		}
+		seen[uid] = true
+		out = append(out, uid)
+	}
+	return out, nil
 }
 
 // Stamps reads the section's live stamped media rows: each row's

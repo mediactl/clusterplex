@@ -208,4 +208,16 @@ the record of what was posted.
   since its stand-in provider answers no item (that rule is held against Plex's schema by
   `TestErasedRatingsAreFilledFromTheBadgesPlexKeeps`); a request forwarded between pods;
   clustarr's poster inside a running manager.
+- 2026-12-07, cluster-plex: **dry runs** (`?dryRun=true` on `PUT /files/{id}`, `PUT /items`
+  and `POST /sync`), answered under `watch` as under `push` so the cutover can be previewed
+  against talos's own database; without it the routes stay 409 under watch. The answers carry
+  `"dryRun": true`. A file's is `plan` (`plexproject.Projector.Plan`: item matched/new/moved,
+  media same/new/adopted, streams kept/replaced and why, refresh, stamp from/to, what would be
+  retired, trashed or removed, and `wouldRemove` rows of the file); items' are the rows whose
+  ratings would change and the refreshes that would be asked; a sync's is its answer with
+  `deleted` the count that would go and `wouldDelete` up to 50 stamps. A plan is not Apply
+  rolled back: it runs in a transaction the database holds read-only (`SET TRANSACTION READ
+  ONLY`), so it takes no write lock, burns no sequence id and reads no file. Not planned: the
+  folder rows, labels, sidecar streams, markers and the languages the seeder fixes on kept
+  streams.
 - Not yet: the cutover on talos; the deletion of `watch`.

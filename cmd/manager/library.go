@@ -47,13 +47,17 @@ type pushedLibrary interface {
 	TellItems(ctx context.Context, items []clustarrwatch.PushedItem) (clustarrwatch.PushedItems, error)
 	SyncPushed(ctx context.Context, files []clustarrwatch.SyncedFile, force bool) (clustarrwatch.PushedSync, error)
 	SyncWanted() bool
+	// The dry runs (?dryRun=true), answered under watch too: read-only.
+	PlanPushed(ctx context.Context, id, path string, build func(mapped string) ([]plexproject.Change, error)) (clustarrwatch.PlannedFile, error)
+	PlanItems(ctx context.Context, items []clustarrwatch.PushedItem) (clustarrwatch.PlannedItems, error)
+	PlanSync(ctx context.Context, files []clustarrwatch.SyncedFile, force bool) (clustarrwatch.PlannedSync, error)
 }
 
 func (m *Manager) registerLibrary(mux *http.ServeMux) {
-	mux.HandleFunc("PUT "+LibraryPrefix+"files/{id}", m.library(m.putLibraryFile))
-	mux.HandleFunc("DELETE "+LibraryPrefix+"files/{id}", m.library(m.deleteLibraryFile))
-	mux.HandleFunc("PUT "+LibraryPrefix+"items", m.library(m.putLibraryItems))
-	mux.HandleFunc("POST "+LibraryPrefix+"sync", m.library(m.postLibrarySync))
+	mux.HandleFunc("PUT "+LibraryPrefix+"files/{id}", m.library(m.putLibraryFile, m.planLibraryFile))
+	mux.HandleFunc("DELETE "+LibraryPrefix+"files/{id}", m.library(m.deleteLibraryFile, nil))
+	mux.HandleFunc("PUT "+LibraryPrefix+"items", m.library(m.putLibraryItems, m.planLibraryItems))
+	mux.HandleFunc("POST "+LibraryPrefix+"sync", m.library(m.postLibrarySync, m.planLibrarySync))
 }
 
 // libraryHandler does one route's work on the holder: it answers the
@@ -63,9 +67,29 @@ type libraryHandler func(ctx context.Context, lib pushedLibrary, r *http.Request
 // library wraps a route: the mode, the token, the body's cap, the hop to
 // the lease holder, and the errors' statuses. Every answer carries
 // syncWanted, the watcher's ask of the pusher for a sync.
-func (m *Manager) library(h libraryHandler) http.HandlerFunc {
+//
+// With ?dryRun=true the route answers dry instead of h, whatever the mode:
+// the same request and checks, what h would do answered from Plex's rows
+// and nothing written, under watch as under push. Without it a deployment
+// that is not pushed answers 409. A route with no dry handler refuses the
+// parameter.
+func (m *Manager) library(h, dry libraryHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !m.Config.Clustarr.Pushed() {
+		dryRun := false
+		if v := r.URL.Query().Get("dryRun"); v != "" {
+			var err error
+			if dryRun, err = strconv.ParseBool(v); err != nil {
+				http.Error(w, "dryRun is true or false", http.StatusBadRequest)
+				return
+			}
+			if dryRun && dry == nil {
+				http.Error(w, "this route has no dry run", http.StatusBadRequest)
+				return
+			}
+		}
+		if dryRun {
+			h = dry
+		} else if !m.Config.Clustarr.Pushed() {
 			http.Error(w, clustarrwatch.ErrNotPushed.Error(), http.StatusConflict)
 			return
 		}
@@ -110,7 +134,11 @@ func (m *Manager) library(h libraryHandler) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(withSyncWanted(out, lib.SyncWanted()))
+		answer := withSyncWanted(out, lib.SyncWanted())
+		if dryRun {
+			answer["dryRun"] = true
+		}
+		_ = json.NewEncoder(w).Encode(answer)
 	}
 }
 
@@ -197,20 +225,43 @@ func (m *Manager) mayWriteLibrary(ctx context.Context, token string) bool {
 	return m.validToken(ctx, token)
 }
 
-func (m *Manager) putLibraryFile(ctx context.Context, lib pushedLibrary, r *http.Request, body []byte) (any, error) {
+// fileDocument is a file route's document, checked before any library is
+// asked about the path, so an invalid document is a 400 wherever its file
+// is.
+func fileDocument(r *http.Request, body []byte) (string, plexpush.File, error) {
 	id := r.PathValue("id")
 	var doc plexpush.File
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, errors.Join(plexpush.ErrInvalid, err)
+		return id, doc, errors.Join(plexpush.ErrInvalid, err)
 	}
-	// Checked before any library is asked about the path, so an invalid
-	// document is a 400 wherever its file is.
-	if _, err := doc.Changes(id, doc.Path); err != nil {
+	_, err := doc.Changes(id, doc.Path)
+	return id, doc, err
+}
+
+func (m *Manager) putLibraryFile(ctx context.Context, lib pushedLibrary, r *http.Request, body []byte) (any, error) {
+	id, doc, err := fileDocument(r, body)
+	if err != nil {
 		return nil, err
 	}
 	return lib.ApplyPushed(ctx, id, doc.Path, func(mapped string) ([]plexproject.Change, error) {
 		return doc.Changes(id, mapped)
 	})
+}
+
+// planLibraryFile answers {"dryRun":true,"plan":{...}}: what putLibraryFile
+// would do, read from Plex and written nowhere.
+func (m *Manager) planLibraryFile(ctx context.Context, lib pushedLibrary, r *http.Request, body []byte) (any, error) {
+	id, doc, err := fileDocument(r, body)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := lib.PlanPushed(ctx, id, doc.Path, func(mapped string) ([]plexproject.Change, error) {
+		return doc.Changes(id, mapped)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"plan": plan}, nil
 }
 
 func (m *Manager) deleteLibraryFile(ctx context.Context, lib pushedLibrary, r *http.Request, _ []byte) (any, error) {
@@ -222,7 +273,7 @@ func (m *Manager) deleteLibraryFile(ctx context.Context, lib pushedLibrary, r *h
 	return map[string]int{"removed": n}, err
 }
 
-func (m *Manager) putLibraryItems(ctx context.Context, lib pushedLibrary, _ *http.Request, body []byte) (any, error) {
+func itemsDocument(body []byte) ([]clustarrwatch.PushedItem, error) {
 	var doc plexpush.Items
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return nil, errors.Join(plexpush.ErrInvalid, err)
@@ -235,27 +286,52 @@ func (m *Manager) putLibraryItems(ctx context.Context, lib pushedLibrary, _ *htt
 		rating, rated := it.Rated()
 		items = append(items, clustarrwatch.PushedItem{GUIDs: it.GUIDs, Rating: rating, Rated: rated, Refresh: it.Refresh})
 	}
+	return items, nil
+}
+
+func (m *Manager) putLibraryItems(ctx context.Context, lib pushedLibrary, _ *http.Request, body []byte) (any, error) {
+	items, err := itemsDocument(body)
+	if err != nil {
+		return nil, err
+	}
 	return lib.TellItems(ctx, items)
 }
 
-func (m *Manager) postLibrarySync(ctx context.Context, lib pushedLibrary, r *http.Request, body []byte) (any, error) {
+func (m *Manager) planLibraryItems(ctx context.Context, lib pushedLibrary, _ *http.Request, body []byte) (any, error) {
+	items, err := itemsDocument(body)
+	if err != nil {
+		return nil, err
+	}
+	return lib.PlanItems(ctx, items)
+}
+
+// syncDocument is a sync's files and its force flag, checked.
+func syncDocument(r *http.Request, body []byte) ([]clustarrwatch.SyncedFile, bool, error) {
 	var doc plexpush.Sync
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, errors.Join(plexpush.ErrInvalid, err)
+		return nil, false, errors.Join(plexpush.ErrInvalid, err)
 	}
 	if err := doc.Validate(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	force := false
 	if v := r.URL.Query().Get("force"); v != "" {
 		var err error
 		if force, err = strconv.ParseBool(v); err != nil {
-			return nil, errors.Join(plexpush.ErrInvalid, errors.New("force is true or false"))
+			return nil, false, errors.Join(plexpush.ErrInvalid, errors.New("force is true or false"))
 		}
 	}
 	files := make([]clustarrwatch.SyncedFile, 0, len(doc.Files))
 	for _, f := range doc.Files {
 		files = append(files, clustarrwatch.SyncedFile{ID: f.ID, Version: f.Version, UIDs: plexpush.UIDs(f.ID, f.Keys)})
+	}
+	return files, force, nil
+}
+
+func (m *Manager) postLibrarySync(ctx context.Context, lib pushedLibrary, r *http.Request, body []byte) (any, error) {
+	files, force, err := syncDocument(r, body)
+	if err != nil {
+		return nil, err
 	}
 	out, err := lib.SyncPushed(ctx, files, force)
 	if err == nil {
@@ -263,4 +339,12 @@ func (m *Manager) postLibrarySync(ctx context.Context, lib pushedLibrary, r *htt
 			"needed", len(out.Needed), "current", out.Current, "rowsRemoved", out.Deleted, "force", force)
 	}
 	return out, err
+}
+
+func (m *Manager) planLibrarySync(ctx context.Context, lib pushedLibrary, r *http.Request, body []byte) (any, error) {
+	files, force, err := syncDocument(r, body)
+	if err != nil {
+		return nil, err
+	}
+	return lib.PlanSync(ctx, files, force)
 }

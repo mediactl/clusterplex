@@ -3,6 +3,7 @@ package clustarrwatch_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -215,4 +216,112 @@ func TestAPushedLibrarysErasedRatingsComeBackFromPlexsBadges(t *testing.T) {
 	require.Eventually(t, func() bool { return rp.BadgeFills(1) == 2 && rp.PosterPasses(1) == 2 },
 		5*time.Second, 10*time.Millisecond)
 	require.Zero(t, rp.RatingPasses(1), "no rating is read from a clustarr resource")
+}
+
+// startWatching runs a watcher that reads clustarr's resources itself (talos
+// today) over the Movies section, and waits until it has swept once.
+func startWatching(t *testing.T, rp *recordingProjector) *clustarrwatch.Watcher {
+	t.Helper()
+	var w *clustarrwatch.Watcher
+	startWith(t, &pms{}, func(x *clustarrwatch.Watcher) { withProjection(rp, time.Hour)(x); w = x }, movie("m1", "Heat"))
+	require.Eventually(t, func() bool { return len(rp.Swept()) >= 1 }, 5*time.Second, 10*time.Millisecond)
+	return w
+}
+
+func writes(rp *recordingProjector, uids ...string) []string {
+	var out []string
+	for _, e := range rp.Events() {
+		for _, prefix := range []string{"deletefile:", "delete:"} {
+			if strings.HasPrefix(e, prefix) {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+// A dry run is answered under watch, where the real calls are refused: the
+// file is planned at the section its path is in, the rows it would lose
+// counted, and nothing is applied or deleted.
+func TestADryRunOfAFileIsAnsweredUnderWatchAndWritesNothing(t *testing.T) {
+	rp := &recordingProjector{fileRows: map[string]int{"1:f1": 2}}
+	w := startWatching(t, rp)
+	ctx := context.Background()
+	before := len(rp.Applied())
+
+	out, err := w.PlanPushed(ctx, "f1", "/data/media/movies2/Heat (1995)/Heat.mkv", func(mapped string) ([]plexproject.Change, error) {
+		return []plexproject.Change{{UID: "f1", PlexPath: mapped, SeedKey: "v1"}, {UID: "f1#e2", PlexPath: mapped, SeedKey: "v1"}}, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, "1", out.Section)
+	require.Len(t, out.Changes, 2)
+	require.Equal(t, 2, out.WouldRemove)
+	require.Contains(t, rp.Events(), "plan:1:f1#e2")
+	require.Contains(t, rp.Events(), "countfile:1:f1:f1,f1#e2")
+	require.Equal(t, before, len(rp.Applied()), "nothing is applied")
+	require.Empty(t, writes(rp), "nothing is deleted")
+
+	_, err = w.PlanPushed(ctx, "f1", "/somewhere/else/Heat.mkv", oneChange("f1"))
+	require.ErrorIs(t, err, clustarrwatch.ErrNoMapping)
+	_, err = w.ApplyPushed(ctx, "f1", "/data/media/movies/Heat (1995)/Heat.mkv", oneChange("f1"))
+	require.ErrorIs(t, err, clustarrwatch.ErrNotPushed, "the real call is still refused")
+}
+
+// A dry run of a sync says what a sync would remove, lists the stamps
+// (sorted, at most fifty) and removes none, and leaves the ask for a sync
+// as it was. It is refused where a sync is.
+func TestADryRunOfASyncListsWhatItWouldRemoveAndRemovesNone(t *testing.T) {
+	stamps := map[string]string{"keep": "v1"}
+	for i := range 60 {
+		stamps[fmt.Sprintf("gone-%02d", i)] = "v0"
+	}
+	rp := &recordingProjector{stamps: map[int64]map[string]string{1: stamps}}
+	w, _ := startPushed(t, rp, &pms{}, false, nil)
+	ctx := context.Background()
+	_, _, err := w.ReconcileSection(ctx, "1", "/media/movies/Heat (1995)")
+	require.NoError(t, err)
+	require.True(t, w.SyncWanted())
+
+	files := []clustarrwatch.SyncedFile{{ID: "keep", Version: "v1", UIDs: []string{"keep"}}, {ID: "new", Version: "v1", UIDs: []string{"new"}}}
+	_, err = w.PlanSync(ctx, files, false)
+	require.ErrorIs(t, err, clustarrwatch.ErrSyncRefused, "60 of 61 rows is refused as the real sync refuses it")
+	_, err = w.PlanSync(ctx, nil, false)
+	require.ErrorIs(t, err, clustarrwatch.ErrSyncRefused)
+
+	out, err := w.PlanSync(ctx, files, true)
+	require.NoError(t, err)
+	require.True(t, out.DryRun)
+	require.Equal(t, 60, out.Deleted, "the count that would be removed")
+	require.Len(t, out.WouldDelete, 50)
+	require.Equal(t, "gone-00", out.WouldDelete[0])
+	require.Equal(t, "gone-49", out.WouldDelete[49])
+	require.Equal(t, []string{"new"}, out.Needed)
+	require.Equal(t, 1, out.Current)
+	require.Empty(t, rp.Deleted(), "nothing is removed")
+	require.True(t, w.SyncWanted(), "the ask for a sync stays")
+
+	// Under watch the same dry run is answered, and the real sync is not.
+	wr := startWatching(t, &recordingProjector{stamps: map[int64]map[string]string{1: {"a": "v1", "b": "v1", "c": "v1"}}})
+	dry, err := wr.PlanSync(ctx, []clustarrwatch.SyncedFile{{ID: "a", Version: "v1", UIDs: []string{"a"}}, {ID: "b", Version: "v1", UIDs: []string{"b"}}}, false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"c"}, dry.WouldDelete)
+	_, err = wr.SyncPushed(ctx, nil, true)
+	require.ErrorIs(t, err, clustarrwatch.ErrNotPushed)
+}
+
+// Told items, dry: the rows whose ratings would change and the refreshes
+// that would be asked, nothing written and nothing queued.
+func TestADryRunOfItemsCountsRatingsAndRefreshesAndQueuesNone(t *testing.T) {
+	rp := &recordingProjector{}
+	w := startWatching(t, rp)
+	out, err := w.PlanItems(context.Background(), []clustarrwatch.PushedItem{
+		{GUIDs: []string{"tv.plex.agents.custom.clustarr.movies://movie/m1"}, Rating: plexproject.Rating{Critic: 87}, Rated: true, Refresh: true},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, out.RatingRows)
+	require.Equal(t, 1, out.Refreshes, "found by its guid, not asked")
+	require.Len(t, out.Changes, 1)
+	require.NotEqual(t, int64(87), rp.Ratings(1)["tv.plex.agents.custom.clustarr.movies://movie/m1"].Critic, "the rating told is not written")
+	_, err = w.TellItems(context.Background(), nil)
+	require.ErrorIs(t, err, clustarrwatch.ErrNotPushed)
 }

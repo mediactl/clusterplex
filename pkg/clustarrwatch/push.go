@@ -259,19 +259,56 @@ func (w *Watcher) SyncPushed(ctx context.Context, files []SyncedFile, force bool
 	if err := w.pushReady(); err != nil {
 		return out, err
 	}
+	cmp, err := w.compareSync(ctx, files, force)
+	if err != nil {
+		return out, err
+	}
+	out.Needed, out.Current = cmp.needed, cmp.current
+	var errs []error
+	for _, r := range cmp.stale {
+		lock := w.sectionLock(r.key)
+		lock.Lock()
+		err := w.Projection.Delete(ctx, r.section, r.uid)
+		lock.Unlock()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("remove %s from section %s: %w", r.uid, r.key, err))
+			continue
+		}
+		out.Deleted++
+	}
+	if len(errs) == 0 {
+		w.syncWanted.Store(false)
+	}
+	return out, errors.Join(errs...)
+}
+
+// syncRow is a stamped row no file of a sync names.
+type syncRow struct {
+	key     string
+	section int64
+	uid     string
+}
+
+// syncComparison is what a sync found: the files needed and current, and
+// the rows no file names.
+type syncComparison struct {
+	needed  []string
+	current int
+	stale   []syncRow
+}
+
+// compareSync reads the stamps of every provisioned section and compares
+// them with files, refusing a sync that would remove too much; it writes
+// nothing.
+func (w *Watcher) compareSync(ctx context.Context, files []SyncedFile, force bool) (syncComparison, error) {
+	out := syncComparison{needed: []string{}}
 	wanted := map[string]bool{}
 	for _, f := range files {
 		for _, uid := range f.UIDs {
 			wanted[uid] = true
 		}
 	}
-	type row struct {
-		section string
-		id      int64
-		uid     string
-	}
 	have := map[string]string{} // stamp -> version, across the sections
-	var stale []row
 	total := 0
 	for key, ids := range w.Sections() {
 		stamps, err := w.Projection.Stamps(ctx, ids.Section)
@@ -281,26 +318,14 @@ func (w *Watcher) SyncPushed(ctx context.Context, files []SyncedFile, force bool
 		total += len(stamps)
 		for uid, version := range stamps {
 			if !wanted[uid] {
-				stale = append(stale, row{key, ids.Section, uid})
+				out.stale = append(out.stale, syncRow{key, ids.Section, uid})
 				continue
 			}
 			have[uid] = version
 		}
 	}
-	if !force && len(stale) > 0 && (len(files) == 0 || 2*len(stale) > total) {
-		return out, fmt.Errorf("%w: %d of %d rows", ErrSyncRefused, len(stale), total)
-	}
-	var errs []error
-	for _, r := range stale {
-		lock := w.sectionLock(r.section)
-		lock.Lock()
-		err := w.Projection.Delete(ctx, r.id, r.uid)
-		lock.Unlock()
-		if err != nil {
-			errs = append(errs, fmt.Errorf("remove %s from section %s: %w", r.uid, r.section, err))
-			continue
-		}
-		out.Deleted++
+	if !force && len(out.stale) > 0 && (len(files) == 0 || 2*len(out.stale) > total) {
+		return out, fmt.Errorf("%w: %d of %d rows", ErrSyncRefused, len(out.stale), total)
 	}
 	for _, f := range files {
 		if f.Version == "" {
@@ -314,16 +339,13 @@ func (w *Watcher) SyncPushed(ctx context.Context, files []SyncedFile, force bool
 			}
 		}
 		if current {
-			out.Current++
+			out.current++
 		} else {
-			out.Needed = append(out.Needed, f.ID)
+			out.needed = append(out.needed, f.ID)
 		}
 	}
-	sort.Strings(out.Needed)
-	if len(errs) == 0 {
-		w.syncWanted.Store(false)
-	}
-	return out, errors.Join(errs...)
+	sort.Strings(out.needed)
+	return out, nil
 }
 
 // SyncWanted reports whether the pusher is asked for a sync: someone asked
@@ -397,4 +419,178 @@ func (w *Watcher) fillRatings(ctx context.Context, sections map[string]int64) {
 			w.Logger.Info("projection: erased ratings put back from Plex's badges", "section", key, "rows", n)
 		}
 	}
+}
+
+// The dry runs: the same requests, answered from Plex's rows read and
+// nothing written, under watch as under push. They need only a projection
+// and the sections it owns, not the pushed library's state.
+
+// WouldListed caps the ids a dry run lists.
+const WouldListed = 50
+
+// ErrNoPlan is a dry run before provisioning has reported the sections.
+var ErrNoPlan = fmt.Errorf("%w: no provisioned sections yet", ErrNotRunning)
+
+func (w *Watcher) planReady() error {
+	if w.Projection == nil || w.Sections == nil || w.Sections() == nil {
+		return ErrNoPlan
+	}
+	return nil
+}
+
+// PlannedFile says what applying a file would do.
+type PlannedFile struct {
+	Section string `json:"section"`
+	// Changes is one plan per item the file is on.
+	Changes []plexproject.ChangePlan `json:"changes"`
+	// WouldRemove counts the file's rows that are no longer its own, in its
+	// own library and in every other.
+	WouldRemove int `json:"wouldRemove"`
+}
+
+// PlanPushed is ApplyPushed's path to its first write, and the plan in
+// place of the writes.
+func (w *Watcher) PlanPushed(ctx context.Context, id, path string, build func(mapped string) ([]plexproject.Change, error)) (PlannedFile, error) {
+	var out PlannedFile
+	if err := w.planReady(); err != nil {
+		return out, err
+	}
+	mapped, ok := w.Mapper.Map(path)
+	if !ok {
+		return out, ErrNoMapping
+	}
+	s, ok, err := w.sectionFor(mapped)
+	if err != nil {
+		return out, fmt.Errorf("list Plex's libraries: %w", err)
+	}
+	if !ok {
+		return out, ErrNoLibrary
+	}
+	ids, ok := w.provisioned(s.Key)
+	if !ok {
+		return out, ErrNoLibrary
+	}
+	changes, err := build(mapped)
+	if err != nil {
+		return out, err
+	}
+	out.Section = s.Key
+	out.Changes = make([]plexproject.ChangePlan, 0, len(changes))
+	keep := make([]string, 0, len(changes))
+	for _, c := range changes {
+		c.Location = ids.locationFor(mapped)
+		keep = append(keep, c.UID)
+		p, err := w.Projection.Plan(ctx, ids.Section, c.Location, c)
+		if err != nil {
+			return out, err
+		}
+		out.Changes = append(out.Changes, p)
+	}
+	n, err := w.Projection.CountFile(ctx, ids.Section, id, keep)
+	if err != nil {
+		return out, err
+	}
+	out.WouldRemove = n
+	for key, other := range w.Sections() {
+		if key == s.Key {
+			continue
+		}
+		n, err := w.Projection.CountFile(ctx, other.Section, id, nil)
+		if err != nil {
+			return out, fmt.Errorf("section %s: %w", key, err)
+		}
+		out.WouldRemove += n
+	}
+	return out, nil
+}
+
+// PlannedItems says what telling items would do.
+type PlannedItems struct {
+	// RatingRows counts the rows whose ratings would be written; Refreshes
+	// the items Plex would be asked to refresh.
+	RatingRows int64 `json:"ratingRows"`
+	Refreshes  int   `json:"refreshes"`
+	// Changes lists up to WouldListed of the rows, by id.
+	Changes []plexproject.RatingChange `json:"changes"`
+}
+
+// PlanItems is TellItems without its writes and its refreshes.
+func (w *Watcher) PlanItems(ctx context.Context, items []PushedItem) (PlannedItems, error) {
+	out := PlannedItems{Changes: []plexproject.RatingChange{}}
+	if err := w.planReady(); err != nil {
+		return out, err
+	}
+	want := map[string]plexproject.Rating{}
+	for _, it := range items {
+		if !it.Rated {
+			continue
+		}
+		for _, g := range it.GUIDs {
+			if _, taken := want[g]; !taken {
+				want[g] = it.Rating
+			}
+		}
+	}
+	var errs []error
+	if len(want) > 0 {
+		for key, ids := range w.Sections() {
+			rows, n, err := w.Projection.PlanRatings(ctx, ids.Section, want, WouldListed-len(out.Changes))
+			out.RatingRows += int64(n)
+			out.Changes = append(out.Changes, rows...)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("ratings of section %s: %w", key, err))
+			}
+		}
+	}
+	for _, it := range items {
+		if !it.Refresh || w.ItemID == nil {
+			continue
+		}
+		for _, g := range it.GUIDs {
+			_, found, err := w.ItemID(ctx, g)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("look up %s: %w", g, err))
+				break
+			}
+			if found {
+				out.Refreshes++
+				break
+			}
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// PlannedSync is a sync's answer for a dry run: what SyncPushed would
+// answer, with the rows it would remove listed.
+type PlannedSync struct {
+	Needed  []string `json:"needed"`
+	Deleted int      `json:"deleted"`
+	Current int      `json:"current"`
+	DryRun  bool     `json:"dryRun"`
+	// WouldDelete lists up to WouldListed of the stamps the sync would
+	// remove (a covered item's is <file id>#<key>), sorted.
+	WouldDelete []string `json:"wouldDelete"`
+}
+
+// PlanSync is SyncPushed's comparison and its refusals, with nothing
+// removed and syncWanted left as it is.
+func (w *Watcher) PlanSync(ctx context.Context, files []SyncedFile, force bool) (PlannedSync, error) {
+	out := PlannedSync{Needed: []string{}, WouldDelete: []string{}, DryRun: true}
+	if err := w.planReady(); err != nil {
+		return out, err
+	}
+	cmp, err := w.compareSync(ctx, files, force)
+	if err != nil {
+		return out, err
+	}
+	out.Needed, out.Current, out.Deleted = cmp.needed, cmp.current, len(cmp.stale)
+	for _, r := range cmp.stale {
+		out.WouldDelete = append(out.WouldDelete, r.uid)
+	}
+	sort.Strings(out.WouldDelete)
+	if len(out.WouldDelete) > WouldListed {
+		out.WouldDelete = out.WouldDelete[:WouldListed]
+	}
+	return out, nil
 }
