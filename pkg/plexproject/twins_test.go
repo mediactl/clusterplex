@@ -2,6 +2,7 @@ package plexproject
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -95,4 +96,43 @@ func TestAnEpisodeTrashedBeforeItsUpgradeIsRevivedByItsPlace(t *testing.T) {
 	require.NoError(t, p.Apply(ctx, section, loc, change("new", "/media/tv/Show (2010)/Season 01/S01E06-1080p.mkv", "k2", it)))
 	require.Equal(t, 1, count(t, conn, "SELECT count(*) FROM metadata_items WHERE library_section_id = $1 AND metadata_type = 4", section))
 	require.Equal(t, 1, count(t, conn, "SELECT count(*) FROM metadata_items WHERE id = $1 AND guid = $2 AND deleted_at IS NULL", episode, it.Chain[2].GUID))
+}
+
+// Two files of different episodes on one row -- left so while both
+// episodes carried one Plex id -- each keep to their own episode once the
+// ids part: the file whose episode has no row gets a new one, and the row
+// stays the other's. Each taking the file's own row instead re-keyed and
+// moved it, the other file and the watched state with it, to its own
+// episode in turn on every post of either (talos, 2026-12-07: ten rows of
+// one show).
+func TestTwoEpisodesFilesOnOneRowPartWhenTheirPlexIDsDo(t *testing.T) {
+	conn := plexDB(t)
+	section, loc := newSection(t, conn, "TV "+t.Name(), 2, "/media/tv")
+	p := projector(conn, &refreshes{})
+	ctx := context.Background()
+	const shared = "plex://episode/6a8056917f3a67b86ebcb7b2"
+	withGUID := func(it Item, guid string) Item {
+		it.Chain = append([]Node(nil), it.Chain...)
+		it.Chain[2].GUID = guid
+		return it
+	}
+	s3e4, s4e4 := episodeItem("s1", 3, "e304", 4), withGUID(episodeItem("s1", 4, "e404", 4), shared)
+	const a, b = "/media/tv/Show (2010)/Season 03/S03E04.mkv", "/media/tv/Show (2010)/Season 04/S04E04.mkv"
+	require.NoError(t, p.Apply(ctx, section, loc, change("a", a, "k0", withGUID(s3e4, shared))))
+	require.NoError(t, p.Apply(ctx, section, loc, change("b", b, "k0", s4e4)))
+	row := itemOf(t, conn, section, "a")
+	require.Equal(t, row, itemOf(t, conn, section, "b"), "the one Plex id put both files on one row")
+
+	// S03E04 takes its own id; each file is posted again, twice over.
+	for i := range 2 {
+		require.NoError(t, p.Apply(ctx, section, loc, change("a", a, fmt.Sprintf("k%d", i+1), s3e4)))
+		require.NoError(t, p.Apply(ctx, section, loc, change("b", b, fmt.Sprintf("k%d", i+1), s4e4)))
+	}
+	place := `SELECT count(*) FROM metadata_items e JOIN metadata_items s ON s.id = e.parent_id
+		WHERE e.id = $1 AND e.guid = $2 AND s."index" = $3 AND e."index" = 4 AND e.deleted_at IS NULL`
+	require.Equal(t, row, itemOf(t, conn, section, "b"), "the row stays S04E04's")
+	require.Equal(t, 1, count(t, conn, place, row, shared, 4))
+	own := itemOf(t, conn, section, "a")
+	require.NotEqual(t, row, own, "S03E04's file has a row of its own")
+	require.Equal(t, 1, count(t, conn, place, own, s3e4.Chain[2].GUID, 3))
 }

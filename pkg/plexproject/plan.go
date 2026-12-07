@@ -237,8 +237,12 @@ func planChain(ctx context.Context, tx pgx.Tx, section int64, it Item, ask func(
 	for i, n := range it.Chain {
 		row, err := locate(ctx, tx, section, parent, n)
 		if i == len(it.Chain)-1 && it.hint != 0 && (errors.Is(err, pgx.ErrNoRows) || (err == nil && row.trashed && row.id != it.hint)) {
-			if hinted, herr := liveItem(ctx, tx, section, it.hint, n.Type); herr == nil {
-				row, err = hinted, nil
+			h, ok, herr := hinted(ctx, tx, section, it, n.Type)
+			if herr != nil {
+				return 0, nil, herr
+			}
+			if ok {
+				row, err = h, nil
 			}
 		}
 		np := NodePlan{Type: typeNames[n.Type]}

@@ -39,8 +39,12 @@ func EnsureChain(ctx context.Context, tx pgx.Tx, section int64, it Item, now tim
 			// Plex has written on it since -- a Plex id that changed made a
 			// second row and left the first in the trash (talos,
 			// 2026-10-27).
-			if hinted, herr := liveItem(ctx, tx, section, it.hint, n.Type); herr == nil {
-				row, err = hinted, nil
+			h, ok, herr := hinted(ctx, tx, section, it, n.Type)
+			if herr != nil {
+				return 0, 0, herr
+			}
+			if ok {
+				row, err = h, nil
 			}
 		}
 		id := row.id
@@ -140,6 +144,31 @@ func locate(ctx context.Context, tx pgx.Tx, section int64, parent *int64, n Node
 	var r itemRow
 	err := row.Scan(&r.id, &r.guid, &r.edition, &r.hash, &r.trashed)
 	return r, err
+}
+
+// hinted is the file's own row ([Item.hint]) as the chain's last item
+// takes it: live, and held by no file applied for another clustarr item.
+// Two files of different episodes on one row -- left when both episodes
+// carried one Plex id -- would otherwise each take it once the ids part,
+// re-keying and moving the row, and its watched state, to their own
+// episode on every post of either (talos, 2026-12-07: ten rows of one
+// show). The file whose item has no row of its own gets a new one.
+func hinted(ctx context.Context, tx pgx.Tx, section int64, it Item, t ItemType) (itemRow, bool, error) {
+	r, err := liveItem(ctx, tx, section, it.hint, t)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return itemRow{}, false, nil
+	}
+	if err != nil {
+		return itemRow{}, false, fmt.Errorf("plexproject: the file's row %d: %w", it.hint, err)
+	}
+	var shared bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM media_items WHERE metadata_item_id = $1 AND deleted_at IS NULL
+		AND extra_data LIKE '%"`+ItemUIDKey+`":%' AND extra_data NOT LIKE $2)`,
+		it.hint, `%"`+ItemUIDKey+`":"`+it.leafUID()+`"%`).Scan(&shared)
+	if err != nil {
+		return itemRow{}, false, fmt.Errorf("plexproject: the files on row %d: %w", it.hint, err)
+	}
+	return r, !shared, nil
 }
 
 // liveItem reads the live row id of type t in section.

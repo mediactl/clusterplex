@@ -15,8 +15,10 @@ func snapshot(t *testing.T, conn *pgx.Conn) string {
 	t.Helper()
 	ctx := context.Background()
 	out := ""
-	for _, tbl := range []string{"metadata_items", "media_items", "media_parts", "media_streams", "directories",
-		"taggings", "tags", "metadata_item_settings", "section_locations", "library_sections"} {
+	for _, tbl := range []string{
+		"metadata_items", "media_items", "media_parts", "media_streams", "directories",
+		"taggings", "tags", "metadata_item_settings", "section_locations", "library_sections",
+	} {
 		var n int
 		var h string
 		require.NoError(t, conn.QueryRow(ctx, `SELECT count(*), coalesce(md5(string_agg(x::text, '|' ORDER BY x::text)), '') FROM `+tbl+` x`).Scan(&n, &h))
