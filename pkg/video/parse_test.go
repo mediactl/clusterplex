@@ -379,6 +379,28 @@ func TestTheLiveTVSubtitleCopyJobParses(t *testing.T) {
 	require.Equal(t, j.Subtitle, wire.Subtitle)
 }
 
+func TestALiveTVVideoNamingItsLanguageParses(t *testing.T) {
+	// A channel whose video names its language (clustarr's relay,
+	// 2026-12-08, so Plex labels the captions "English (Closed Captions)"):
+	// Plex adds -metadata:s:0 language=eng to the video output, after its
+	// -map, as it gives the audio -metadata:s:1. Refused ("video option
+	// language"), every Live TV conversion failed on iPhone and Apple TV.
+	for _, shape := range []string{"livetv-hls-captions", "livetv-hls-dvbsub"} {
+		t.Run(shape, func(t *testing.T) {
+			c := fixture(t, shape)
+			args := slices.Clone(c.Args)
+			at := slices.Index(args, "-map") + 2
+			require.True(t, strings.HasPrefix(args[at-1], "["), "the first -map is the filtered video: %q", args[at-1])
+			args = slices.Insert(args, at, "-metadata:s:0", "language=eng")
+			j, err := video.Parse(args, c.Env)
+			require.NoError(t, err)
+			require.Equal(t, "eng", j.Video.Language)
+			require.Equal(t, "eng", j.Audio.Language)
+			require.Equal(t, "eng", video.JobFromProto(j.Proto()).Video.Language)
+		})
+	}
+}
+
 func TestACaptionOrSubtitleCopyOutsideItsShapeIsRefused(t *testing.T) {
 	edited := func(shape string, fn func([]string) []string) ([]string, map[string]string) {
 		c := fixture(t, shape)

@@ -61,6 +61,7 @@ message VideoOut {
   int64 keyframe_every_us = 10;
   bool deinterlace = 11;
   bool tone_map = 12;
+  string language = 13;
 }
 
 message AudioOut {

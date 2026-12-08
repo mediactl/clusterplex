@@ -92,6 +92,7 @@ func TestADashEncodeKeepsTheRemuxPoolsContract(t *testing.T) {
 	// manifest only after its files, and a static manifest at the end.
 	need(t)
 	job := dashJob(t, clip(t, 20, "mkv"))
+	job.Video.Language = "eng" // Plex's -metadata:s:0, a source whose video names its language
 	r := &dashRecorder{}
 	require.NoError(t, pipeline.Run(t.Context(), job, cpu, r))
 
@@ -123,6 +124,13 @@ func TestADashEncodeKeepsTheRemuxPoolsContract(t *testing.T) {
 	assert.Contains(t, final, `codecs="mp4a.40.2"`)
 	assert.Contains(t, final, `width="720" height="404"`)
 	assert.Equal(t, 2*n, segmentsListed(final), "every segment of both representations on the timeline")
+
+	// The video representation names the video's language.
+	vpath := filepath.Join(t.TempDir(), "video.mp4")
+	require.NoError(t, os.WriteFile(vpath, append(append([]byte(nil), r.files[remux.InitFile(0)]...), r.files[remux.ChunkFile(0, 1)]...), 0o644))
+	lang, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream_tags=language", "-of", "csv=p=0", vpath).Output()
+	require.NoError(t, err)
+	assert.Equal(t, "eng", strings.TrimSpace(string(lang)))
 
 	// Each video chunk, after its init, starts on a keyframe.
 	dir := t.TempDir()

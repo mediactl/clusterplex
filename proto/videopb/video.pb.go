@@ -371,6 +371,7 @@ type VideoOut struct {
 	KeyframeEveryUs int64                  `protobuf:"varint,10,opt,name=keyframe_every_us,json=keyframeEveryUs,proto3" json:"keyframe_every_us,omitempty"`
 	Deinterlace     bool                   `protobuf:"varint,11,opt,name=deinterlace,proto3" json:"deinterlace,omitempty"`
 	ToneMap         bool                   `protobuf:"varint,12,opt,name=tone_map,json=toneMap,proto3" json:"tone_map,omitempty"`
+	Language        string                 `protobuf:"bytes,13,opt,name=language,proto3" json:"language,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -487,6 +488,13 @@ func (x *VideoOut) GetToneMap() bool {
 		return x.ToneMap
 	}
 	return false
+}
+
+func (x *VideoOut) GetLanguage() string {
+	if x != nil {
+		return x.Language
+	}
+	return ""
 }
 
 type AudioOut struct {
@@ -1483,7 +1491,7 @@ const file_video_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1a\n" +
 	"\bstreamed\x18\x02 \x01(\bR\bstreamed\x12\x16\n" +
 	"\x06format\x18\x03 \x01(\tR\x06format\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\"\xd0\x02\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\xec\x02\n" +
 	"\bVideoOut\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\x05R\x06stream\x12\x14\n" +
 	"\x05width\x18\x02 \x01(\x05R\x05width\x12\x16\n" +
@@ -1497,7 +1505,8 @@ const file_video_proto_rawDesc = "" +
 	"\x11keyframe_every_us\x18\n" +
 	" \x01(\x03R\x0fkeyframeEveryUs\x12 \n" +
 	"\vdeinterlace\x18\v \x01(\bR\vdeinterlace\x12\x19\n" +
-	"\btone_map\x18\f \x01(\bR\atoneMap\"\xaa\x01\n" +
+	"\btone_map\x18\f \x01(\bR\atoneMap\x12\x1a\n" +
+	"\blanguage\x18\r \x01(\tR\blanguage\"\xaa\x01\n" +
 	"\bAudioOut\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\x05R\x06stream\x12\x12\n" +
 	"\x04copy\x18\x02 \x01(\bR\x04copy\x12\x1a\n" +

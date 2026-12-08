@@ -181,7 +181,7 @@ func (c *dashCutter) openVideo(enc *ffgo.VideoStreamEncoder) error {
 	if c.v, err = newDashRep(); err != nil {
 		return err
 	}
-	if c.v.ms, err = c.v.m.AddEncoderStream(enc, ffgo.StreamOptions{}); err != nil {
+	if c.v.ms, err = c.v.m.AddEncoderStream(enc, ffgo.StreamOptions{Language: c.job.Video.Language}); err != nil {
 		return err
 	}
 	if err := c.v.header(enc.TimeBase()); err != nil {

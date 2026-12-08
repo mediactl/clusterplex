@@ -80,6 +80,12 @@ type VideoOut struct {
 	KeyframeEvery time.Duration // -force_key_frames expr:gte(t,n_forced*N)
 	Deinterlace   bool
 	ToneMap       bool // HDR to SDR
+	// Language is the video stream's ISO 639 language, Plex's
+	// -metadata:s:0: Plex asks for it once the source's video declares one
+	// (it names the closed captions the pictures carry). Only DASH's mp4
+	// keeps it: FFmpeg's MPEG-TS muxer declares a language for audio and
+	// subtitles alone, Plex's transcoder as much as the pool's.
+	Language string
 }
 
 // AudioOut is the audio stream: converted to AAC, or copied.

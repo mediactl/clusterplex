@@ -395,6 +395,8 @@ func (j *Job) videoOut(o output) error {
 		var err error
 		switch k {
 		case "-codec", "-preset", "-x264opts":
+		case "language":
+			v.Language = val
 		case "-crf":
 			v.CRF, err = strconv.Atoi(val)
 		case "-maxrate":

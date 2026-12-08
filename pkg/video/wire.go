@@ -26,7 +26,7 @@ func (j Job) Proto() *videopb.Job {
 			PixFmt: j.Video.PixFmt, Crf: int32(j.Video.CRF), MaxRate: j.Video.MaxRate, BufSize: j.Video.BufSize,
 			RateNum: int32(j.Video.FrameRate.Num), RateDen: int32(j.Video.FrameRate.Den),
 			KeyframeEveryUs: j.Video.KeyframeEvery.Microseconds(),
-			Deinterlace:     j.Video.Deinterlace, ToneMap: j.Video.ToneMap,
+			Deinterlace:     j.Video.Deinterlace, ToneMap: j.Video.ToneMap, Language: j.Video.Language,
 		},
 		Segments: &videopb.Segmenting{
 			DurationUs: j.Segments.Duration.Microseconds(), StartNumber: int32(j.Segments.StartNumber),
@@ -64,7 +64,7 @@ func JobFromProto(p *videopb.Job) Job {
 			PixFmt: v.GetPixFmt(), CRF: int(v.GetCrf()), MaxRate: v.GetMaxRate(), BufSize: v.GetBufSize(),
 			FrameRate:     Rational{Num: int(v.GetRateNum()), Den: int(v.GetRateDen())},
 			KeyframeEvery: time.Duration(v.GetKeyframeEveryUs()) * time.Microsecond,
-			Deinterlace:   v.GetDeinterlace(), ToneMap: v.GetToneMap(),
+			Deinterlace:   v.GetDeinterlace(), ToneMap: v.GetToneMap(), Language: v.GetLanguage(),
 		},
 		Segments: Segmenting{
 			Duration: time.Duration(s.GetDurationUs()) * time.Microsecond, StartNumber: int(s.GetStartNumber()),
