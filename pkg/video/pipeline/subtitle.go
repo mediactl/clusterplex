@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/obinnaokechukwu/ffgo"
@@ -21,17 +22,72 @@ var copiedSubtitles = map[string]bool{"dvb_subtitle": true, "dvb_teletext": true
 // Hallmark Channel is h264, aac, aac, dvb_subtitle to FFmpeg, and Plex
 // copies the subtitle as 0:4 (talos, 2026-12-08). So it is the stream at
 // Plex's index or the one before it, whichever is a subtitle MPEG-TS
-// carries in the job's language; neither is no stream the job may copy.
+// carries in the job's language; failing both, the input's only such
+// subtitle. A subtitle with no language matches any: Plex's grabber
+// writes the session's segments with no stream metadata, so FFmpeg's TS
+// muxer tags a DVB subtitle "und" (talos, 2026-12-08: 0:4 refused on
+// Hallmark though the channel's subtitle is English).
 func subtitleStream(streams []*ffgo.StreamInfo, want video.SubtitleOut) (*ffgo.StreamInfo, error) {
+	ok := func(s *ffgo.StreamInfo) bool {
+		return s.Type == ffgo.MediaTypeSubtitle && copiedSubtitles[s.Codec] &&
+			(want.Language == "" || unknownLanguage(s.Language) || strings.EqualFold(s.Language, want.Language))
+	}
 	for _, n := range []int{want.Stream, want.Stream - 1} {
 		for _, s := range streams {
-			if s.Index == n && s.Type == ffgo.MediaTypeSubtitle && copiedSubtitles[s.Codec] &&
-				(want.Language == "" || s.Language == "" || s.Language == want.Language) {
+			if s.Index == n && ok(s) {
 				return s, nil
 			}
 		}
 	}
-	return nil, fmt.Errorf("%w: neither stream %d nor %d is a subtitle in %q MPEG-TS carries", video.ErrShape, want.Stream, want.Stream-1, want.Language)
+	var only *ffgo.StreamInfo
+	for _, s := range streams {
+		if ok(s) {
+			if only != nil {
+				only = nil
+				break
+			}
+			only = s
+		}
+	}
+	if only != nil {
+		return only, nil
+	}
+	return nil, fmt.Errorf("%w: neither stream %d nor %d is a subtitle in %q MPEG-TS carries, nor is one alone (the input: %s)",
+		video.ErrShape, want.Stream, want.Stream-1, want.Language, describeStreams(streams))
+}
+
+// unknownLanguage is a stream language that names none: missing, or
+// ISO 639-2's "und", which FFmpeg's TS muxer writes for a subtitle without one.
+func unknownLanguage(l string) bool { return l == "" || strings.EqualFold(l, "und") }
+
+// describeStreams names an input's streams for a refusal, so the log says
+// what the worker saw: "0 video h264, 1 audio aac eng, 3 subtitle dvb_subtitle und".
+func describeStreams(streams []*ffgo.StreamInfo) string {
+	if len(streams) == 0 {
+		return "no streams"
+	}
+	parts := make([]string, 0, len(streams))
+	for _, s := range streams {
+		p := fmt.Sprintf("%d %s %s", s.Index, mediaTypeName(s.Type), s.Codec)
+		if s.Language != "" {
+			p += " " + s.Language
+		}
+		parts = append(parts, p)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func mediaTypeName(t ffgo.MediaType) string {
+	switch t {
+	case ffgo.MediaTypeVideo:
+		return "video"
+	case ffgo.MediaTypeAudio:
+		return "audio"
+	case ffgo.MediaTypeSubtitle:
+		return "subtitle"
+	default:
+		return "other"
+	}
 }
 
 // openSubtitleCopy adds the copied subtitle to the muxer the video opens.

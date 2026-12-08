@@ -123,18 +123,36 @@ func TestTheCopiedSubtitleIsPlexsIndexOrTheOneBefore(t *testing.T) {
 		{Index: 3, Type: ffgo.MediaTypeSubtitle, Codec: "dvb_subtitle", Language: "eng"},
 	}
 	two := slices.Concat(hallmark, []*ffgo.StreamInfo{{Index: 4, Type: ffgo.MediaTypeSubtitle, Codec: "dvb_subtitle", Language: "spa"}})
+	// The session's segments as Plex's grabber writes them: no stream
+	// metadata, so the TS muxer tags the subtitle "und".
+	grabbed := slices.Clone(hallmark)
+	grabbed[3] = &ffgo.StreamInfo{Index: 3, Type: ffgo.MediaTypeSubtitle, Codec: "dvb_subtitle", Language: "und"}
+	// A subtitle further on than Plex's index or the one before it.
+	further := []*ffgo.StreamInfo{
+		{Index: 0, Type: ffgo.MediaTypeVideo, Codec: "h264"},
+		{Index: 1, Type: ffgo.MediaTypeAudio, Codec: "aac"},
+		{Index: 2, Type: ffgo.MediaTypeData, Codec: "bin_data"},
+		{Index: 3, Type: ffgo.MediaTypeData, Codec: "bin_data"},
+		{Index: 4, Type: ffgo.MediaTypeAudio, Codec: "aac"},
+		{Index: 5, Type: ffgo.MediaTypeData, Codec: "bin_data"},
+		{Index: 6, Type: ffgo.MediaTypeSubtitle, Codec: "dvb_subtitle", Language: "eng"},
+	}
 	for name, c := range map[string]struct {
 		streams []*ffgo.StreamInfo
 		want    video.SubtitleOut
 		index   int // -1: refused
 	}{
-		"past the captions Plex counts": {hallmark, video.SubtitleOut{Stream: 4, Language: "eng"}, 3},
-		"where Plex counts no captions": {hallmark, video.SubtitleOut{Stream: 3, Language: "eng"}, 3},
-		"its index another language's":  {two, video.SubtitleOut{Stream: 4, Language: "eng"}, 3},
-		"the last of two":               {two, video.SubtitleOut{Stream: 5, Language: "spa"}, 4},
-		"no language asked":             {hallmark, video.SubtitleOut{Stream: 4}, 3},
-		"an audio stream":               {hallmark, video.SubtitleOut{Stream: 2, Language: "eng"}, -1},
-		"no subtitle in the language":   {hallmark, video.SubtitleOut{Stream: 4, Language: "fra"}, -1},
+		"past the captions Plex counts":     {hallmark, video.SubtitleOut{Stream: 4, Language: "eng"}, 3},
+		"where Plex counts no captions":     {hallmark, video.SubtitleOut{Stream: 3, Language: "eng"}, 3},
+		"its index another language's":      {two, video.SubtitleOut{Stream: 4, Language: "eng"}, 3},
+		"the last of two":                   {two, video.SubtitleOut{Stream: 5, Language: "spa"}, 4},
+		"no language asked":                 {hallmark, video.SubtitleOut{Stream: 4}, 3},
+		"tagged und, as the grabber writes": {grabbed, video.SubtitleOut{Stream: 4, Language: "eng"}, 3},
+		"the language in capitals":          {hallmark, video.SubtitleOut{Stream: 4, Language: "ENG"}, 3},
+		"the only one, further on":          {further, video.SubtitleOut{Stream: 4, Language: "eng"}, 6},
+		"two further on":                    {slices.Concat(further, []*ffgo.StreamInfo{{Index: 7, Type: ffgo.MediaTypeSubtitle, Codec: "dvb_teletext"}}), video.SubtitleOut{Stream: 4, Language: "eng"}, -1},
+		"Plex's index an audio stream's":    {hallmark, video.SubtitleOut{Stream: 2, Language: "eng"}, 3},
+		"no subtitle in the language":       {hallmark, video.SubtitleOut{Stream: 4, Language: "fra"}, -1},
 		"a subtitle MPEG-TS cannot carry": {[]*ffgo.StreamInfo{
 			{Index: 0, Type: ffgo.MediaTypeVideo, Codec: "h264"},
 			{Index: 1, Type: ffgo.MediaTypeSubtitle, Codec: "hdmv_pgs_subtitle", Language: "eng"},
@@ -150,6 +168,11 @@ func TestTheCopiedSubtitleIsPlexsIndexOrTheOneBefore(t *testing.T) {
 			assert.Equal(t, c.index, s.Index)
 		})
 	}
+
+	// A refusal names what the worker saw, so the log can say why.
+	_, err := subtitleStream(hallmark, video.SubtitleOut{Stream: 4, Language: "fra"})
+	require.ErrorIs(t, err, video.ErrShape)
+	assert.ErrorContains(t, err, "the input: 0 video h264, 1 audio aac eng, 2 audio aac spa, 3 subtitle dvb_subtitle eng")
 }
 
 // requireFFmpeg skips a test that needs FFmpeg's libraries, unless make

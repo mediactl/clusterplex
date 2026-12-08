@@ -647,6 +647,7 @@ Plex's own transcoder was recorded on talos's plex-0 (`hack/capture-video-jobs.s
     - The style is Plex's. The size is converted from libass's (which sizes a face by its Windows height) to drawtext's em (`pipeline/captions.go`).
   - **A DVB subtitle track** (PMS copies it, embedded): a third output, `-map 0:4 -metadata:s:2 language=eng -codec:2 copy`.
     - Plex's index counts an `eia_608` stream that Plex makes of the video's captions. FFmpeg's demuxer has no such stream: to FFmpeg, Hallmark's segments are h264, aac, aac, dvb_subtitle.
-    - So the worker takes stream N or N−1, whichever is a subtitle in the job's language (`pipeline/subtitle.go`).
+    - So the worker takes stream N or N−1, whichever is a subtitle in the job's language (`pipeline/subtitle.go`). Failing both, it takes the input's only such subtitle.
+    - Plex's grabber writes the session's segments with no stream metadata, so the TS muxer tags the subtitle `und`, and a subtitle with no language or `und` matches any. Built only for the job's language, the rule refused every DVB copy on talos (26d644c, 2026-12-08). A refusal now lists the input's streams.
     - It muxes that stream as the segments' third stream, and each list line then carries three stream ends.
     - A subtitle packet whose decode time steps back is moved to just past the last one. Hallmark's steps back about 0.6 s every few seconds.

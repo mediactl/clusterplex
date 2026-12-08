@@ -20,20 +20,28 @@ import (
 
 // hallmarkTS is 6 s shaped as Live TV's Hallmark Channel reaches the
 // worker (talos, 2026-12-08): H.264, AAC in English and in Spanish, and
-// DVB subtitles in English, a box from 1 s to 3 s.
-func hallmarkTS(t *testing.T) string {
+// DVB subtitles, a box from 1 s to 3 s, in English if tagged, else with
+// no stream metadata, as Plex's grabber writes the session's segments
+// (the TS muxer then tags the subtitle "und").
+func hallmarkTS(t *testing.T, tagged bool) string {
 	t.Helper()
 	box := red
 	box.start, box.end, box.x, box.y, box.w, box.h = time.Second, 3*time.Second, 100, 300, 64, 32
-	return makeClip(t, filepath.Join(t.TempDir(), "hallmark.ts"), "-copyts",
+	meta := []string{"-map_metadata", "-1"}
+	if tagged {
+		meta = []string{"-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=spa", "-metadata:s:s:0", "language=eng"}
+	}
+	args := []string{
+		"-copyts",
 		"-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
 		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
 		"-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000",
 		"-i", writeSup(t, 640, 360, box),
 		"-t", "6", "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s",
 		"-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac", "-c:s", "dvbsub",
-		"-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=spa", "-metadata:s:s:0", "language=eng",
-		"-f", "mpegts")
+	}
+	args = append(append(args, meta...), "-f", "mpegts")
+	return makeClip(t, filepath.Join(t.TempDir(), "hallmark.ts"), args...)
 }
 
 // subtitlePackets is how many subtitle packets the file at path holds.
@@ -50,33 +58,37 @@ func TestADVBSubtitleIsCopiedIntoTheSegments(t *testing.T) {
 	// the eia_608 stream it counts; the segments carry them as their third
 	// stream, every packet, and each list line reports its end.
 	need(t)
-	ts := hallmarkTS(t)
-	job := shapeJob(t, "livetv-hls-dvbsub", "")
-	require.Equal(t, &video.SubtitleOut{Stream: 4, Language: "eng"}, job.Subtitle)
-	job.Inputs[0] = video.Input{Path: ts}
-	job.Audio = &video.AudioOut{Stream: 1, Copy: true, Language: "eng"}
-	job.Video.Width, job.Video.Height, job.Video.FrameRate = 640, 360, video.Rational{Num: 25, Den: 1}
+	for name, tagged := range map[string]bool{"tagged English": true, "with no metadata, as the grabber writes it": false} {
+		t.Run(name, func(t *testing.T) {
+			ts := hallmarkTS(t, tagged)
+			job := shapeJob(t, "livetv-hls-dvbsub", "")
+			require.Equal(t, &video.SubtitleOut{Stream: 4, Language: "eng"}, job.Subtitle)
+			job.Inputs[0] = video.Input{Path: ts}
+			job.Audio = &video.AudioOut{Stream: 1, Copy: true, Language: "eng"}
+			job.Video.Width, job.Video.Height, job.Video.FrameRate = 640, 360, video.Rational{Num: 25, Den: 1}
 
-	r := &recorder{}
-	require.NoError(t, pipeline.Run(t.Context(), job, cpu, r))
-	require.NotEmpty(t, r.segments)
-	var all bytes.Buffer
-	for _, s := range r.segments {
-		require.Len(t, s.Streams, 3, s.Name)
-		assert.Equal(t, 2, s.Streams[2].Stream, s.Name)
-		assert.Len(t, strings.Split(strings.TrimSpace(video.SegmentListLine(s.SegmentTimes)), ","), 6, s.Name)
-		all.Write(s.Data)
+			r := &recorder{}
+			require.NoError(t, pipeline.Run(t.Context(), job, cpu, r))
+			require.NotEmpty(t, r.segments)
+			var all bytes.Buffer
+			for _, s := range r.segments {
+				require.Len(t, s.Streams, 3, s.Name)
+				assert.Equal(t, 2, s.Streams[2].Stream, s.Name)
+				assert.Len(t, strings.Split(strings.TrimSpace(video.SegmentListLine(s.SegmentTimes)), ","), 6, s.Name)
+				all.Write(s.Data)
+			}
+			out := filepath.Join(t.TempDir(), "out.ts")
+			require.NoError(t, os.WriteFile(out, all.Bytes(), 0o644))
+
+			streams, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_name:stream_tags=language",
+				"-of", "csv=p=0", out).Output()
+			require.NoError(t, err)
+			assert.Equal(t, []string{"h264", "aac,eng", "dvb_subtitle,eng"}, strings.Fields(string(streams)), "the job's languages")
+			want := subtitlePackets(t, ts)
+			require.Positive(t, want)
+			assert.Equal(t, want, subtitlePackets(t, out), "every subtitle packet copied")
+		})
 	}
-	out := filepath.Join(t.TempDir(), "out.ts")
-	require.NoError(t, os.WriteFile(out, all.Bytes(), 0o644))
-
-	streams, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_name:stream_tags=language",
-		"-of", "csv=p=0", out).Output()
-	require.NoError(t, err)
-	assert.Equal(t, []string{"h264", "aac,eng", "dvb_subtitle,eng"}, strings.Fields(string(streams)))
-	want := subtitlePackets(t, ts)
-	require.Positive(t, want)
-	assert.Equal(t, want, subtitlePackets(t, out), "every subtitle packet copied")
 }
 
 // cc608 is one EIA-608 pair as a picture's A53 cc_data triplet: field 1,
