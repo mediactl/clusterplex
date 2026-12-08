@@ -30,19 +30,36 @@ const (
 // or a jump of more than fileJump, so a recording's real gap keeps its time.
 // Another container's timestamps do not jump, and only a packet's dts is
 // read: a Matroska packet's pts steps back at every B-frame.
+//
+// Only the job's video and audio streams re-anchor it, as only those do in
+// ffmpeg(1) (ts_discontinuity_process; a stream it does not map it
+// discards): a DVB subtitle's decode time steps back by itself. Hallmark
+// Channel's (talos, 2026-12-08) stepped back about 0.6 s every 5 to 10 s,
+// the broadcaster sending one subtitle 1.3 s ahead of the clock and the
+// next 0.7 s ahead, and each step moved every later packet 0.6 s on: the
+// picture's grid filled it with a held frame and the copied audio kept a
+// hole there, 2.3 s of holes in 48 s, the sound running that far ahead of
+// the picture in a player that plays it straight through. Every stream's
+// packets still take the offset; the cutter places a copied subtitle's own
+// step back (cutter.subtitle).
 type timeline struct {
 	on     bool
 	live   bool
 	offset time.Duration         // added to every timestamp
 	tb     map[int]ffgo.Rational // each stream's time base
-	next   map[int]time.Duration // each stream's next expected dts
-	last   map[int]time.Duration // each stream's last dts
+	anchor map[int]bool          // the streams whose jumps re-anchor: the job's video and audio
+	next   map[int]time.Duration // each anchoring stream's next expected dts
+	last   map[int]time.Duration // each anchoring stream's last dts
 }
 
 func newTimeline(in *input, live bool) *timeline {
 	tl := &timeline{
 		on: strings.Contains(in.d.FormatName(), "mpegts"), live: live,
-		tb: map[int]ffgo.Rational{}, next: map[int]time.Duration{}, last: map[int]time.Duration{},
+		tb: map[int]ffgo.Rational{}, anchor: map[int]bool{in.video.Index: true},
+		next: map[int]time.Duration{}, last: map[int]time.Duration{},
+	}
+	if in.audio != nil {
+		tl.anchor[in.audio.Index] = true
 	}
 	for _, s := range in.d.Streams() {
 		tl.tb[s.Index] = s.TimeBase
@@ -50,7 +67,8 @@ func newTimeline(in *input, live bool) *timeline {
 	return tl
 }
 
-// fix shifts p by the offset so far, and re-anchors on a jump.
+// fix shifts p by the offset so far, and re-anchors on a jump of the
+// job's video or audio.
 func (tl *timeline) fix(p *ffgo.Packet) {
 	if !tl.on {
 		return
@@ -62,7 +80,7 @@ func (tl *timeline) fix(p *ffgo.Packet) {
 	}
 	shift(p, ticks(tl.offset, tb))
 	dts := p.DTS()
-	if dts == avutil.AV_NOPTS_VALUE {
+	if !tl.anchor[idx] || dts == avutil.AV_NOPTS_VALUE {
 		return
 	}
 	t := toTime(dts, tb)

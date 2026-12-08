@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -161,5 +163,147 @@ func TestALiveInputReportsNoProgressKnown(t *testing.T) {
 	assert.Equal(t, "?width=1280&height=720", r.progress[1])
 	for _, p := range r.progress[2:] {
 		assert.Regexp(t, `^\?progress=-1\.0&size=-1&remaining=-1&speed=\d+\.\d&vdec_hw_status=\d$`, p)
+	}
+}
+
+// steppingSubtitleTS is chunks of 4 s of Live TV shaped as Hallmark Channel
+// reaches the worker (H.264, AAC in English and in Spanish, DVB subtitles),
+// their pictures and sound continuous from 100 s on, whose subtitle's
+// decode time steps back 0.68 s at every other join, as Hallmark Channel's
+// stepped back about 0.6 s every 5 to 10 s (talos, 2026-12-08: one
+// subtitle sent 1.3 s ahead of the clock, the PCR, the next 0.7 s ahead).
+// FFmpeg's muxer writes no step back, so the joins make one: libavformat
+// stamps a DVB subtitle that comes behind the clock with the clock, and an
+// even chunk ends on a box shown at 3.9 s, 0.7 s ahead of the clock as
+// FFmpeg's muxer leads it, the next begins with one shown 1.4 s before its
+// start, which reads as the clock at the join.
+func steppingSubtitleTS(t *testing.T, chunks int) []byte {
+	t.Helper()
+	var data []byte
+	for k := range chunks {
+		box := red
+		box.x, box.y, box.w, box.h = 100, 300, 64, 32
+		early := "0"
+		box.start, box.end = 3900*time.Millisecond, 9*time.Second
+		if k%2 == 1 {
+			box.start, box.end, early = 200*time.Millisecond, 1500*time.Millisecond, "-1.6"
+		}
+		out := makeClip(t, filepath.Join(t.TempDir(), "chunk"+strconv.Itoa(k)+".ts"),
+			"-copyts",
+			"-t", "4", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
+			"-t", "4", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+			"-t", "4", "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000",
+			"-itsoffset", early, "-i", writeSup(t, 640, 360, box),
+			"-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s",
+			"-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac", "-c:s", "dvbsub",
+			"-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=spa", "-metadata:s:s:0", "language=eng",
+			"-output_ts_offset", strconv.Itoa(100+4*k), "-f", "mpegts")
+		b, err := os.ReadFile(out)
+		require.NoError(t, err)
+		data = append(data, b...)
+	}
+	return data
+}
+
+// probed is one packet's times in seconds, as ffprobe reads them.
+type probed struct{ pts, dts, dur float64 }
+
+// probePackets is every packet of the streams sel selects in the file at path.
+func probePackets(t *testing.T, path, sel string) []probed {
+	t.Helper()
+	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", sel,
+		"-show_entries", "packet=pts_time,dts_time,duration_time", "-of", "csv=p=0", path).Output()
+	require.NoError(t, err)
+	num := func(s string) float64 {
+		v, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return math.NaN()
+		}
+		return v
+	}
+	var ps []probed
+	for line := range strings.FieldsSeq(string(out)) {
+		f := strings.Split(line, ",")
+		require.Len(t, f, 3, line)
+		ps = append(ps, probed{pts: num(f[0]), dts: num(f[1]), dur: num(f[2])})
+	}
+	return ps
+}
+
+// biggestStepBack is the most a packet's decode time steps back from the
+// last before it, and how many steps back exceed over.
+func biggestStepBack(ps []probed, over time.Duration) (most time.Duration, n int) {
+	for i := 1; i < len(ps); i++ {
+		if back := time.Duration((ps[i-1].dts - ps[i].dts) * float64(time.Second)); back > 0 {
+			most = max(most, back)
+			if back > over {
+				n++
+			}
+		}
+	}
+	return most, n
+}
+
+// holes is the time between one audio packet's end and the next's start,
+// summed over every gap longer than 5 ms: where a player that plays the
+// audio as it comes runs ahead of the picture.
+func holes(ps []probed) (sum time.Duration) {
+	for i := 1; i < len(ps); i++ {
+		if gap := time.Duration((ps[i].pts - ps[i-1].pts - ps[i-1].dur) * float64(time.Second)); gap > 5*time.Millisecond {
+			sum += gap
+		}
+	}
+	return sum
+}
+
+func TestASubtitleSteppingBackLeavesTheSoundWithThePicture(t *testing.T) {
+	// Hallmark Channel's and Hallmark Mystery's DVB subtitle steps its
+	// decode time back about 0.6 s every 5 to 10 s (talos, 2026-12-08:
+	// "some argon-tv stations have misaligned audio and video"). The
+	// timeline re-anchored on it, moving every later packet 0.6 s on: the
+	// picture's grid filled the jump with a held frame, the copied audio
+	// kept a 0.6 s hole in its timestamps, and 48 s of the channel held
+	// 2.33 s of them, the sound running that far ahead of the picture in a
+	// player that plays it through. ffmpeg(1) re-anchors on its audio and
+	// video streams alone; the subtitle's steps are the cutter's to place.
+	need(t)
+	data := steppingSubtitleTS(t, 6)
+	in := filepath.Join(t.TempDir(), "in.ts")
+	require.NoError(t, os.WriteFile(in, data, 0o644))
+	_, n := biggestStepBack(probePackets(t, in, "s"), 100*time.Millisecond)
+	require.Equal(t, 3, n, "the input's subtitle steps back more than the timeline's stepsBack at every other join")
+	for _, sel := range []string{"v", "a:0"} {
+		most, _ := biggestStepBack(probePackets(t, in, sel), 0)
+		require.Less(t, most, 100*time.Millisecond, "and its %s does not", sel)
+	}
+	require.Less(t, holes(probePackets(t, in, "a:0")), 10*time.Millisecond, "nor has its audio a hole")
+
+	for name, subtitle := range map[string]bool{"the subtitle copied": true, "the subtitle not mapped": false} {
+		t.Run(name, func(t *testing.T) {
+			job := shapeJob(t, "livetv-hls-dvbsub", "")
+			job.Inputs[0] = video.Input{Streamed: true, Format: "mpegts"}
+			job.Audio = &video.AudioOut{Stream: 1, Copy: true, Language: "eng"}
+			job.Video.Width, job.Video.Height, job.Video.FrameRate = 640, 360, video.Rational{Num: 25, Den: 1}
+			if !subtitle {
+				job.Subtitle = nil
+			}
+			o := cpu
+			o.Inputs = func(int) io.Reader { return bytes.NewReader(data) }
+			r := &recorder{}
+			require.NoError(t, pipeline.Run(t.Context(), job, o, r))
+			var all bytes.Buffer
+			for _, s := range r.segments {
+				all.Write(s.Data)
+			}
+			out := filepath.Join(t.TempDir(), "out.ts")
+			require.NoError(t, os.WriteFile(out, all.Bytes(), 0o644))
+
+			assert.Less(t, holes(probePackets(t, out, "a:0")), 20*time.Millisecond, "the copied audio has no hole")
+			sum, _ := covered(r)
+			assert.InDelta(t, 24, sum.Seconds(), 0.3, "24 s in, 24 s out: no held frames")
+			if subtitle {
+				assert.Equal(t, subtitlePackets(t, in), subtitlePackets(t, out), "every subtitle packet copied")
+			}
+		})
 	}
 }

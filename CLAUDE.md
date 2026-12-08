@@ -402,6 +402,13 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
   the refusal with the guard bypassed. A copied subtitle (Live TV's DVB) is
   the exception: its packet is moved to just past the last, not dropped,
   since a dropped one is a lost display (`pipeline/subtitle.go`, 2026-12-08).
+- **Only the job's video and audio re-anchor the timeline**
+  (`pkg/video/pipeline/timeline.go`, 2026-12-08), as in ffmpeg(1): every
+  stream's packets take its offset, but a subtitle's step back is the
+  cutter's to place. Hallmark Channel's DVB subtitle steps back about 0.6 s
+  every 5 to 10 s; re-anchoring on it left a hole in the copied audio at
+  each step, 2.3 s of them in 48 s, and the sound ran ahead of the picture.
+  `TestASubtitleSteppingBackLeavesTheSoundWithThePicture` holds it.
 - **Scheduling lives in Kubernetes, not in the manager.** Maintenance is
   CronJobs calling `/api/v1/maintenance/{task}`, so a call that fails during a
   failover is a failed Job that retries and shows up in `kubectl`.
