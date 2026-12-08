@@ -44,7 +44,10 @@ func (j Job) Proto() *videopb.Job {
 		}
 	}
 	if b := j.Burn; b != nil {
-		p.Burn = &videopb.BurnIn{Input: int32(b.Input), Stream: int32(b.Stream), Image: b.Image, Style: b.Style}
+		p.Burn = &videopb.BurnIn{Input: int32(b.Input), Stream: int32(b.Stream), Image: b.Image, Style: b.Style, Captions: b.Captions}
+	}
+	if s := j.Subtitle; s != nil {
+		p.Subtitle = &videopb.SubtitleOut{Stream: int32(s.Stream), Language: s.Language}
 	}
 	return p
 }
@@ -82,7 +85,10 @@ func JobFromProto(p *videopb.Job) Job {
 		}
 	}
 	if b := p.GetBurn(); b != nil {
-		j.Burn = &BurnIn{Input: int(b.GetInput()), Stream: int(b.GetStream()), Image: b.GetImage(), Style: b.GetStyle()}
+		j.Burn = &BurnIn{Input: int(b.GetInput()), Stream: int(b.GetStream()), Image: b.GetImage(), Style: b.GetStyle(), Captions: b.GetCaptions()}
+	}
+	if s := p.GetSubtitle(); s != nil {
+		j.Subtitle = &SubtitleOut{Stream: int(s.GetStream()), Language: s.GetLanguage()}
 	}
 	return j
 }

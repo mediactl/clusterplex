@@ -97,10 +97,25 @@ type BurnIn struct {
 	Input  int // index into Job.Inputs
 	Stream int // the subtitle stream's index within that input
 	Image  bool
+	// Captions is a broadcast's closed captions (Plex's inlineass
+	// atsc_cc=1): the EIA-608 pairs the video stream (Stream) carries in its
+	// pictures' A53 side data, no stream of their own.
+	Captions bool
 	// Style is a text subtitle's ASS style, as libass's force_style takes
 	// it: Plex's inlineass overrides plus its font size, outline and
 	// shadow (finding B).
 	Style string
+}
+
+// SubtitleOut is a subtitle stream copied into the segments beside the
+// video and audio (a Live TV channel's DVB subtitles). Stream is Plex's
+// index for it, which counts a stream Plex makes of the video's closed
+// captions (eia_608) and FFmpeg does not: the worker takes the input's
+// stream at Stream or the one before it, whichever is a subtitle in
+// Language.
+type SubtitleOut struct {
+	Stream   int
+	Language string
 }
 
 // Segmenting is how an HLS or DASH output is cut.
@@ -125,8 +140,9 @@ type Job struct {
 	Inputs   []Input
 	Start    time.Duration // -ss
 	Video    VideoOut
-	Audio    *AudioOut // nil: no audio output
-	Burn     *BurnIn   // nil: no burn-in
+	Audio    *AudioOut    // nil: no audio output
+	Burn     *BurnIn      // nil: no burn-in
+	Subtitle *SubtitleOut // nil: no subtitle copied
 	Segments Segmenting
 	File     FileOut
 

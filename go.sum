@@ -102,8 +102,8 @@ github.com/mdlayher/netlink v1.7.3-0.20250113171957-fbb4dce95f42 h1:A1Cq6Ysb0GM0
 github.com/mdlayher/netlink v1.7.3-0.20250113171957-fbb4dce95f42/go.mod h1:BB4YCPDOzfy7FniQ/lxuYQ3dgmM2cZumHbK8RpTjN2o=
 github.com/mdlayher/socket v0.5.0 h1:ilICZmJcQz70vrWVes1MFera4jGiWNocSkykwwoy3XI=
 github.com/mdlayher/socket v0.5.0/go.mod h1:WkcBFfvyG8QENs5+hfQPl1X6Jpd2yeLIYgrGFmJiJxI=
-github.com/mediactl/ffgo v0.0.0-clustarr.14 h1:WtlF2o/84/c0V+LriNtS7LUoD/p06fkLBkGN7WWge1I=
-github.com/mediactl/ffgo v0.0.0-clustarr.14/go.mod h1:fAufbyKRrEfVGXJOYiqAW5MSeU+JFTuUG7BFxJhy5cQ=
+github.com/mediactl/ffgo v0.0.0-clustarr.18 h1:jquikdxQkmdDnlsWuUUXAEUyqLurBKcAT3akjmxxsz0=
+github.com/mediactl/ffgo v0.0.0-clustarr.18/go.mod h1:fAufbyKRrEfVGXJOYiqAW5MSeU+JFTuUG7BFxJhy5cQ=
 github.com/modern-go/concurrent v0.0.0-20180228061459-e0a39a4cb421/go.mod h1:6dJC0mAP4ikYIbvyc7fijjWJddQyLn8Ig3JB5CqoB9Q=
 github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd h1:TRLaZ9cD/w8PVh93nsPXa1VrQ6jlwL5oN8l14QlcNfg=
 github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd/go.mod h1:6dJC0mAP4ikYIbvyc7fijjWJddQyLn8Ig3JB5CqoB9Q=

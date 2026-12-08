@@ -399,7 +399,9 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
   timeline's `stepsBack` (100 ms), which re-anchors only a larger jump.
   The relay now splices forward (clustarr `relay.catchUp`); this is the
   belt under it. `TestASmallStepBackAtASpliceIsDroppedNotFatal` reproduces
-  the refusal with the guard bypassed.
+  the refusal with the guard bypassed. A copied subtitle (Live TV's DVB) is
+  the exception: its packet is moved to just past the last, not dropped,
+  since a dropped one is a lost display (`pipeline/subtitle.go`, 2026-12-08).
 - **Scheduling lives in Kubernetes, not in the manager.** Maintenance is
   CronJobs calling `/api/v1/maintenance/{task}`, so a call that fails during a
   failover is a failed Job that retries and shows up in `kubectl`.

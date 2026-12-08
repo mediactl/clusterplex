@@ -337,3 +337,80 @@ func TestABurnInOutsideItsShapeIsRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestTheLiveTVCaptionsJobParses(t *testing.T) {
+	// Plex for iOS turning on a channel's closed captions (talos,
+	// 2026-12-08): PMS burns the EIA-608 captions the video carries with
+	// its inlineass atsc_cc=1, naming no subtitle stream and writing no
+	// null output.
+	c := fixture(t, "livetv-hls-captions")
+	j, err := video.Parse(c.Args, c.Env)
+	require.NoError(t, err)
+	require.Equal(t, video.OutputHLS, j.Output)
+	require.True(t, j.Inputs[0].Live)
+	require.Equal(t, &video.BurnIn{
+		Input: 0, Stream: 0, Captions: true,
+		Style: "ScaledBorderAndShadow=yes,FontName=Noto Sans Medium,Bold=500,PrimaryColour=&H00FFFFFF," +
+			"OutlineColour=&H00020713,BackColour=&HCC000000,Fontsize=14,Outline=0.69,Shadow=0.45",
+	}, j.Burn)
+	require.Equal(t, &video.AudioOut{Stream: 1, Copy: true, Language: "eng"}, j.Audio)
+	require.Nil(t, j.Subtitle)
+	require.Equal(t, video.Rational{Num: 60000, Den: 1001}, j.Video.FrameRate)
+	require.Equal(t, 1920, j.Video.Width)
+
+	wire := video.JobFromProto(j.Proto())
+	require.Equal(t, j.Burn, wire.Burn)
+}
+
+func TestTheLiveTVSubtitleCopyJobParses(t *testing.T) {
+	// Plex for iOS picking a channel's DVB subtitles (talos, 2026-12-08):
+	// a third output copies the subtitle stream into the segments. Plex
+	// names it 0:4, counting the eia_608 stream it makes of the video's
+	// captions; FFmpeg's demuxer has it at 3 (the worker resolves it).
+	c := fixture(t, "livetv-hls-dvbsub")
+	j, err := video.Parse(c.Args, c.Env)
+	require.NoError(t, err)
+	require.Equal(t, video.OutputHLS, j.Output)
+	require.Equal(t, &video.AudioOut{Stream: 1, Copy: true, Language: "eng"}, j.Audio)
+	require.Equal(t, &video.SubtitleOut{Stream: 4, Language: "eng"}, j.Subtitle)
+	require.Nil(t, j.Burn)
+
+	wire := video.JobFromProto(j.Proto())
+	require.Equal(t, j.Subtitle, wire.Subtitle)
+}
+
+func TestACaptionOrSubtitleCopyOutsideItsShapeIsRefused(t *testing.T) {
+	edited := func(shape string, fn func([]string) []string) ([]string, map[string]string) {
+		c := fixture(t, shape)
+		return fn(slices.Clone(c.Args)), c.Env
+	}
+	output := func(opts ...string) func([]string) []string {
+		return func(a []string) []string { return slices.Insert(a, len(a)-1, opts...) }
+	}
+	for name, tc := range map[string]struct {
+		shape string
+		edit  func([]string) []string
+		says  string
+	}{
+		"captions beside a subtitle map": {"livetv-hls-captions", output("-map_inlineass", "0:3"), "captions"},
+		"atsc_cc of another value": {"livetv-hls-captions", func(a []string) []string {
+			for i, v := range a {
+				a[i] = strings.Replace(v, "atsc_cc=1", "atsc_cc=2", 1)
+			}
+			return a
+		}, "atsc_cc"},
+		"a second subtitle copy":            {"livetv-hls-dvbsub", output("-map", "0:3", "-codec:3", "copy"), "a second subtitle copy"},
+		"a subtitle copy with an option":    {"livetv-hls-dvbsub", output("-copypriorss:2", "0"), "subtitle option -copypriorss"},
+		"a subtitle copied into DASH":       {"livetv-dash", output("-map", "0:2", "-codec:2", "copy"), "dash"},
+		"a second audio stream encoded":     {"library-hls", output("-map", "0:1", "-codec:2", "aac", "-b:2", "128k"), "a second audio output"},
+		"a subtitle encoded, not copied in": {"livetv-hls-dvbsub", func(a []string) []string { return setValue(a, "-codec:2", "dvbsub") }, "dvbsub"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			args, env := edited(tc.shape, tc.edit)
+			_, err := video.Parse(args, env)
+			require.Error(t, err)
+			require.True(t, errors.Is(err, video.ErrShape), "%v is not ErrShape", err)
+			require.Contains(t, err.Error(), tc.says)
+		})
+	}
+}

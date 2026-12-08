@@ -179,6 +179,12 @@ func (v *videoPath) frame(f ffgo.Frame) error {
 			v.colour(trc)
 		}
 	}
+	if v.burn != nil && v.burn.cc != nil {
+		// Captions are read in display order, as decoded frames come.
+		if err := v.burn.cc.decode(f, t); err != nil {
+			return err
+		}
+	}
 	if v.have {
 		mid := v.prevT + (t-v.prevT)/2
 		for v.slotTime(v.slot) <= mid {
@@ -211,6 +217,13 @@ func (v *videoPath) emit(f ffgo.Frame, j int64) error {
 	if v.graph == nil {
 		if v.graph, err = ffgo.NewFilterGraph(v.graphConfig(g)); err != nil {
 			return fmt.Errorf("video filters: %w", err)
+		}
+	}
+	if v.burn != nil && v.burn.cc != nil {
+		// The screen standing at the slot's time, which drawtext reads as
+		// it draws this frame.
+		if err := v.burn.cc.show(v.slotTime(j)); err != nil {
+			return fmt.Errorf("captions: %w", err)
 		}
 	}
 	outs, err := v.graph.Filter(&g)

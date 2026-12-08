@@ -74,6 +74,8 @@ func Run(ctx context.Context, job video.Job, o Options, sink Sink) error {
 		return fmt.Errorf("%w: a DASH job without audio", video.ErrShape)
 	case job.Output != video.OutputHLS && job.Output != video.OutputDASH:
 		return fmt.Errorf("%w: output %s", video.ErrShape, job.Output)
+	case job.Subtitle != nil && job.Output != video.OutputHLS:
+		return fmt.Errorf("%w: a subtitle copied into %s", video.ErrShape, job.Output)
 	}
 	in, err := openInput(ctx, job, o)
 	if err != nil {
@@ -101,6 +103,9 @@ func Run(ctx context.Context, job video.Job, o Options, sink Sink) error {
 	}
 	cut := newCutter(job, sink)
 	cut.skipped = o.Skipped
+	if in.sub != nil {
+		cut.openSubtitleCopy(in.sub)
+	}
 	var c segmenter = cut
 	if job.Output == video.OutputDASH {
 		c = newDashCutter(job, sink, in.d.Duration())
@@ -164,6 +169,8 @@ func Run(ctx context.Context, job video.Job, o Options, sink Sink) error {
 			err = ap.send(p)
 		case burn != nil && burn.sd != nil && idx == burn.index:
 			err = burn.send(p)
+		case in.sub != nil && idx == in.sub.Index:
+			err = cut.subtitle(p, in.shift, job.Start)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -191,6 +198,7 @@ func Run(ctx context.Context, job video.Job, o Options, sink Sink) error {
 type input struct {
 	d            *ffgo.Decoder
 	video, audio *ffgo.StreamInfo
+	sub          *ffgo.StreamInfo // a copied subtitle (subtitle.go)
 	// shift is -start_at_zero's: the input's start time, taken off every
 	// timestamp (-copyts keeps the rest).
 	shift time.Duration
@@ -245,6 +253,12 @@ func openInput(ctx context.Context, job video.Job, o Options) (*input, error) {
 	if job.Audio != nil && (in.audio == nil || in.audio.Type != ffgo.MediaTypeAudio) {
 		in.close()
 		return nil, fmt.Errorf("%w: stream %d is no audio stream", video.ErrShape, job.Audio.Stream)
+	}
+	if job.Subtitle != nil {
+		if in.sub, err = subtitleStream(d.Streams(), *job.Subtitle); err != nil {
+			in.close()
+			return nil, err
+		}
 	}
 	if st := d.StartTime(); st > 0 {
 		in.shift = st

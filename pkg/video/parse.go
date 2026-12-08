@@ -1,6 +1,7 @@
 package video
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -268,8 +269,9 @@ func liveInput(in Input) (Input, error) {
 }
 
 // outputs reads each -map: one video stream encoded to H.264 through
-// Plex's scale and format filters, and at most one audio stream, copied or
-// encoded to AAC through its resampler.
+// Plex's scale and format filters, at most one audio stream, copied or
+// encoded to AAC through its resampler, and after it at most one subtitle
+// stream copied.
 func (j *Job) outputs(maps []string, chains []chain, perOut map[int]map[string]string) error {
 	outs := make([]output, len(maps))
 	for i, m := range maps {
@@ -301,15 +303,26 @@ func (j *Job) outputs(maps []string, chains []chain, perOut map[int]map[string]s
 			if err := j.videoOut(o); err != nil {
 				return err
 			}
-		case codec == "aac" || codec == "copy":
-			if j.Audio != nil {
-				return refuse("a second audio output")
-			}
+		case (codec == "aac" || codec == "copy") && j.Audio == nil:
 			a, err := audioOut(o)
 			if err != nil {
 				return err
 			}
 			j.Audio = &a
+		case codec == "copy":
+			// After the audio, a copy is a subtitle stream Plex keeps in
+			// the segments (a Live TV channel's DVB subtitles, finding I);
+			// the worker holds it to a subtitle at open.
+			if j.Subtitle != nil {
+				return refuse("a second subtitle copy")
+			}
+			s, err := subtitleOut(o)
+			if err != nil {
+				return err
+			}
+			j.Subtitle = &s
+		case codec == "aac":
+			return refuse("a second audio output")
 		default:
 			return refuse("codec %q for output %d", codec, i)
 		}
@@ -343,14 +356,16 @@ func (j *Job) videoOut(o output) error {
 				}
 			}
 		case "inlineass":
-			style, err := inlineStyle(f.args)
+			style, captions, err := inlineStyle(f.args)
 			if err != nil {
 				return err
 			}
 			if j.Burn != nil {
 				return refuse("a second burn-in")
 			}
-			j.Burn = &BurnIn{Style: style} // its input and stream are -map_inlineass's (textBurn)
+			// Its input and stream are -map_inlineass's, or the video's
+			// own for captions (textBurn).
+			j.Burn = &BurnIn{Style: style, Captions: captions}
 		case "format":
 			fmts := ""
 			for _, kv := range f.args {
@@ -443,8 +458,9 @@ const libassLines, plexLines = 288.0, 1080.0
 // given: its overrides, then its font size (scaled by font_scale), outline
 // and shadow, each from Plex's 1080 lines to libass's 288. Plex's font
 // paths and the subtitle's language are its own: the worker draws with its
-// own Noto Sans.
-func inlineStyle(args []kv) (string, error) {
+// own Noto Sans. captions is atsc_cc=1: the filter draws the video's own
+// closed captions, not a subtitle stream (finding I).
+func inlineStyle(args []kv) (style string, captions bool, err error) {
 	var overrides string
 	var outline, shadow float64 = -1, -1
 	size, scale := 0, 1.0
@@ -463,36 +479,53 @@ func inlineStyle(args []kv) (string, error) {
 			outline, err = strconv.ParseFloat(v, 64)
 		case "shadow":
 			shadow, err = strconv.ParseFloat(v, 64)
+		case "atsc_cc":
+			switch v {
+			case "0", "1":
+				captions = v == "1"
+			default:
+				err = errors.New("not a switch")
+			}
 		default:
-			return "", refuse("inlineass option %q", a.k)
+			return "", false, refuse("inlineass option %q", a.k)
 		}
 		if err != nil {
-			return "", refuse("inlineass %s %q", a.k, v)
+			return "", false, refuse("inlineass %s %q", a.k, v)
 		}
 	}
-	var style []string
+	var parts []string
 	if overrides != "" {
-		style = append(style, overrides)
+		parts = append(parts, overrides)
 	}
 	k := libassLines / plexLines
 	if size > 0 {
-		style = append(style, fmt.Sprintf("Fontsize=%d", int(math.Round(float64(size)*scale*k))))
+		parts = append(parts, fmt.Sprintf("Fontsize=%d", int(math.Round(float64(size)*scale*k))))
 	}
 	if outline >= 0 {
-		style = append(style, "Outline="+strconv.FormatFloat(math.Round(outline*k*100)/100, 'f', -1, 64))
+		parts = append(parts, "Outline="+strconv.FormatFloat(math.Round(outline*k*100)/100, 'f', -1, 64))
 	}
 	if shadow >= 0 {
-		style = append(style, "Shadow="+strconv.FormatFloat(math.Round(shadow*k*100)/100, 'f', -1, 64))
+		parts = append(parts, "Shadow="+strconv.FormatFloat(math.Round(shadow*k*100)/100, 'f', -1, 64))
 	}
-	return strings.Join(style, ","), nil
+	return strings.Join(parts, ","), captions, nil
 }
 
 // textBurn ties an inlineass filter to -map_inlineass, which names the
 // subtitle it burns, and to Plex's null output of the same: an embedded
 // track by its index (0:9), a sidecar Plex copied into the session as its
 // one subtitle (1:s:0).
+//
+// Captions name no subtitle: Plex's inlineass reads them off the video it
+// filters, with neither -map_inlineass nor a null output (finding I).
 func (j *Job) textBurn(mapped, nullMap string) error {
 	text := j.Burn != nil && !j.Burn.Image
+	if text && j.Burn.Captions {
+		if mapped != "" || nullMap != "" {
+			return refuse("captions burned in beside a subtitle %q", mapped+nullMap)
+		}
+		j.Burn.Input, j.Burn.Stream = 0, j.Video.Stream
+		return nil
+	}
 	switch {
 	case !text && mapped == "" && nullMap == "":
 		return nil
@@ -596,6 +629,20 @@ func audioOut(o output) (AudioOut, error) {
 	return a, nil
 }
 
+// subtitleOut reads a subtitle stream copied as it is: an input stream,
+// through no filter, its language Plex's.
+func subtitleOut(o output) (SubtitleOut, error) {
+	if len(o.filters) > 0 || o.overlay != nil {
+		return SubtitleOut{}, refuse("a copied subtitle through a filter")
+	}
+	for k := range o.opts {
+		if k != "-codec" && k != "language" {
+			return SubtitleOut{}, refuse("subtitle option %s", k)
+		}
+	}
+	return SubtitleOut{Stream: o.src, Language: o.opts["language"]}, nil
+}
+
 // muxer reads the output's format: Plex's stream segmenter writing
 // MPEG-TS segments named media-%05d.ts and listing them in CSV, or Plex
 // Web's DASH muxer, as the remux pool reads it.
@@ -609,6 +656,9 @@ func (j *Job) muxer(opts map[string]string, target string) error {
 		if _, ok := opts[o]; ok {
 			return refuse("%s with the %s muxer", o, f)
 		}
+	}
+	if f != "ssegment" && j.Subtitle != nil {
+		return refuse("a subtitle copied into the %s muxer", f)
 	}
 	switch f {
 	case "dash":

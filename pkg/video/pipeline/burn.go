@@ -32,10 +32,12 @@ var safeName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 // subtitle is held, under a name of the worker's own, in the pod's
 // memory-backed InputsDir, and drawn by libass in the video's CPU chain; an
 // image subtitle (PGS, VobSub) is decoded from the input's own packets and
-// composited onto each frame.
+// composited onto each frame; a broadcast's closed captions are decoded
+// from the video's own frames and drawn by drawtext (captions).
 type burner struct {
 	dir    string // InputsDir/<session>, removed by close
-	filter string // the text subtitle's filter, "" for an image
+	filter string // the text subtitle's or captions' filters, "" for an image
+	cc     *captions
 
 	// An image subtitle's decoder and the displays it has decoded, oldest
 	// first; its canvas is the source video's size.
@@ -64,6 +66,9 @@ func newBurner(ctx context.Context, job video.Job, in *input, o Options) (*burne
 	}
 	if b.Image {
 		return newImageBurner(job, in)
+	}
+	if b.Captions {
+		return newCaptionBurner(job, o)
 	}
 	if !safeName.MatchString(job.Session) || o.InputsDir == "" {
 		return nil, fmt.Errorf("%w: a burn-in for session %q", video.ErrShape, job.Session)
@@ -318,6 +323,9 @@ func (b *burner) at(t time.Duration) []ffgo.SubtitleRect {
 func (b *burner) close() {
 	if b.sd != nil {
 		_ = b.sd.Close()
+	}
+	if b.cc != nil {
+		b.cc.close()
 	}
 	if b.dir != "" {
 		_ = os.RemoveAll(b.dir)

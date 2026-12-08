@@ -38,6 +38,7 @@ message Job {
   BurnIn burn = 7;             // unset: none
   Segmenting segments = 8;
   FileOut file = 9;
+  SubtitleOut subtitle = 10;   // unset: no subtitle copied
 }
 
 message Input {
@@ -77,6 +78,16 @@ message BurnIn {
   bool image = 3;
   // A text subtitle's ASS style for libass's force_style.
   string style = 4;
+  // The video stream's closed captions (EIA-608 in its A53 side data).
+  bool captions = 5;
+}
+
+// A subtitle stream copied into the segments: Plex's index for it (which
+// counts the eia_608 stream Plex makes of the video's captions) and its
+// language.
+message SubtitleOut {
+  int32 stream = 1;
+  string language = 2;
 }
 
 message Segmenting {

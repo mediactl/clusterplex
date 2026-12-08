@@ -23,7 +23,7 @@ var muxOptions = map[string]string{"mpegts_copyts": "1", "max_delay": "5000000",
 const maxQueued = 512
 
 // cutter is one MPEG-TS muxer for the whole job, written into memory, and
-// cut into Plex's segments: packets of both streams in decode order, and
+// cut into Plex's segments: packets of every stream in decode order, and
 // before a forced keyframe the rule says starts the next segment, every
 // byte so far drained into the segment that ends there (findings L, R).
 type cutter struct {
@@ -33,6 +33,7 @@ type cutter struct {
 	m    *ffgo.Muxer
 	vs   *ffgo.MuxerStream
 	as   *ffgo.MuxerStream
+	ss   *ffgo.MuxerStream // a copied subtitle (subtitle.go)
 
 	venc      *ffgo.VideoStreamEncoder
 	aenc      *ffgo.AudioEncoder
@@ -41,6 +42,13 @@ type cutter struct {
 	wantAudio bool
 
 	vq, aq []queued
+	// A copied subtitle's queue, the last decode time queued (in its time
+	// base), and its stream's end in the open segment.
+	scopy      *ffgo.StreamInfo
+	sq         []queued
+	sQueued    int64
+	sQueuedSet bool
+	sEnd       time.Duration
 
 	n                int // the open segment's number
 	open             bool
@@ -50,11 +58,11 @@ type cutter struct {
 	// (vSet, aSet once one has been); a packet not past its stream's is
 	// dropped (write), counted in dropped, the largest step back in
 	// stepped, and told to skipped.
-	vDTS, aDTS time.Duration
-	vSet, aSet bool
-	dropped    int
-	stepped    time.Duration
-	skipped    func(error)
+	vDTS, aDTS, sDTS time.Duration
+	vSet, aSet, sSet bool
+	dropped          int
+	stepped          time.Duration
+	skipped          func(error)
 }
 
 type queued struct {
@@ -99,6 +107,12 @@ func (c *cutter) openVideo(enc *ffgo.VideoStreamEncoder) error {
 	if err != nil {
 		return err
 	}
+	if c.scopy != nil {
+		lang := ffgo.StreamOptions{Language: c.job.Subtitle.Language}
+		if c.ss, err = m.AddCopyStream(&ffgo.CopyStreamConfig{CodecParameters: c.scopy.CodecParameters(), TimeBase: c.scopy.TimeBase, Options: lang}); err != nil {
+			return err
+		}
+	}
 	if err := m.WriteHeaderWithOptions(muxOptions); err != nil {
 		return fmt.Errorf("mpegts header: %w", err)
 	}
@@ -106,10 +120,10 @@ func (c *cutter) openVideo(enc *ffgo.VideoStreamEncoder) error {
 }
 
 func (c *cutter) close() {
-	for _, q := range slices.Concat(c.vq, c.aq) {
+	for _, q := range slices.Concat(c.vq, c.aq, c.sq) {
 		_ = q.p.Free()
 	}
-	c.vq, c.aq = nil, nil
+	c.vq, c.aq, c.sq = nil, nil, nil
 	if c.m != nil {
 		_ = c.m.Close()
 	}
@@ -157,31 +171,52 @@ func (c *cutter) queue(p *ffgo.Packet, tb ffgo.Rational, frame time.Duration) (q
 // videoTime is the latest video time encoded, for progress.
 func (c *cutter) videoTime() time.Duration { return c.last }
 
+// kind is which of the muxer's streams a packet is for.
+type kind int
+
+const (
+	kindNone kind = iota
+	kindVideo
+	kindAudio
+	kindSubtitle
+)
+
 // pump writes queued packets in decode order across the streams, as far
-// as both streams have reached (all of them when final).
+// as the video and audio have both reached (all of them when final). A
+// subtitle is sparse, so it is never waited for: it is written once the
+// packet written next is past it.
 func (c *cutter) pump(final bool) error {
 	if c.m == nil {
 		return nil
 	}
 	for {
-		var video bool
+		next, at := kindNone, time.Duration(0)
 		switch {
 		case len(c.vq) > 0 && len(c.aq) > 0:
-			video = c.vq[0].dts <= c.aq[0].dts
+			next, at = kindVideo, c.vq[0].dts
+			if c.aq[0].dts < at {
+				next, at = kindAudio, c.aq[0].dts
+			}
 		case len(c.vq) > 0 && (final || !c.wantAudio || len(c.vq) > maxQueued):
-			video = true
+			next, at = kindVideo, c.vq[0].dts
 		case len(c.aq) > 0 && (final || len(c.aq) > maxQueued):
-			video = false
-		default:
-			return nil
+			next, at = kindAudio, c.aq[0].dts
+		}
+		if len(c.sq) > 0 && ((next == kindNone && (final || len(c.sq) > maxQueued)) || (next != kindNone && c.sq[0].dts < at)) {
+			next = kindSubtitle
 		}
 		var q queued
-		if video {
+		switch next {
+		case kindNone:
+			return nil
+		case kindVideo:
 			q, c.vq = c.vq[0], c.vq[1:]
-		} else {
+		case kindAudio:
 			q, c.aq = c.aq[0], c.aq[1:]
+		case kindSubtitle:
+			q, c.sq = c.sq[0], c.sq[1:]
 		}
-		err := c.write(q, video)
+		err := c.write(q, next)
 		_ = q.p.Free()
 		if err != nil {
 			return err
@@ -189,7 +224,8 @@ func (c *cutter) pump(final bool) error {
 	}
 }
 
-func (c *cutter) write(q queued, video bool) error {
+func (c *cutter) write(q queued, k kind) error {
+	video := k == kindVideo
 	if video && q.key && (!c.open || videoCutDue(q.pts, c.n, c.job.Segments)) {
 		if c.open {
 			if err := c.m.Drain(); err != nil {
@@ -200,11 +236,14 @@ func (c *cutter) write(q queued, video bool) error {
 				return err
 			}
 		}
-		c.open, c.start, c.vEnd, c.aEnd = true, q.pts, q.pts, q.pts
+		c.open, c.start, c.vEnd, c.aEnd, c.sEnd = true, q.pts, q.pts, q.pts, q.pts
 	}
-	ms, last, set := c.vs, &c.vDTS, &c.vSet
-	if !video {
-		ms, last, set = c.as, &c.aDTS, &c.aSet
+	ms, last, set, end := c.vs, &c.vDTS, &c.vSet, &c.vEnd
+	switch k {
+	case kindAudio:
+		ms, last, set, end = c.as, &c.aDTS, &c.aSet, &c.aEnd
+	case kindSubtitle:
+		ms, last, set, end = c.ss, &c.sDTS, &c.sSet, &c.sEnd
 	}
 	if ms == nil {
 		return nil
@@ -229,11 +268,7 @@ func (c *cutter) write(q queued, video bool) error {
 		return fmt.Errorf("mux: %w", err)
 	}
 	*last, *set = q.dts, true
-	if video {
-		c.vEnd = max(c.vEnd, q.end)
-	} else {
-		c.aEnd = max(c.aEnd, q.end)
-	}
+	*end = max(*end, q.end)
 	return nil
 }
 
@@ -258,6 +293,9 @@ func (c *cutter) cut(end time.Duration, next *time.Duration) error {
 	}
 	if c.as != nil {
 		st.Streams = append(st.Streams, video.Span{Stream: 1, Start: c.start, End: c.aEnd})
+	}
+	if c.ss != nil {
+		st.Streams = append(st.Streams, video.Span{Stream: len(st.Streams), Start: c.start, End: c.sEnd})
 	}
 	c.n++
 	return c.sink.Segment(Segment{SegmentTimes: st, Data: data, NextStart: next})
