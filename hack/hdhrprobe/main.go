@@ -39,8 +39,20 @@ func main() {
 	flag.Var(&devices, "device", "addr,deviceID,firstNumber: one more device (repeatable); replaces the default")
 	flag.Var(&forwards, "forward", "listen=target: a byte-level TCP forward (repeatable)")
 	plexmap := flag.String("plexmap", "", "a file served as /plexmap.json, as clustarr's tuner serves a cloud block's channel map")
+	ts := flag.String("ts", "", "an MPEG-TS file /stream/<n> loops instead of null packets, so PMS can play a tune")
+	tsSeconds := flag.Float64("ts-seconds", 0, "the --ts file's duration, which paces it at its own bitrate")
 	flag.Parse()
 	plexMapFile = *plexmap
+	if *ts != "" {
+		b, err := os.ReadFile(*ts)
+		if err != nil {
+			log.Fatalf("--ts: %v", err)
+		}
+		if *tsSeconds <= 0 {
+			log.Fatal("--ts needs --ts-seconds")
+		}
+		tsClip, tsRate = b, float64(len(b)) / *tsSeconds
+	}
 
 	var count atomic.Int64
 	count.Store(int64(*n))
@@ -75,6 +87,35 @@ func main() {
 // plexMapFile is -plexmap: a cloud block's map, for the converger's tests
 // of a cloud lineup the managers build.
 var plexMapFile string
+
+// tsClip is --ts, looped by /stream/<n> at tsRate bytes a second: a picture
+// PMS can play, for a tune that has to reach playback.
+var (
+	tsClip []byte
+	tsRate float64
+)
+
+// streamClip loops tsClip to w at its own bitrate until the client goes.
+func streamClip(w http.ResponseWriter, r *http.Request) int {
+	const chunk = 188 * 64
+	sent := 0
+	start := time.Now()
+	for r.Context().Err() == nil {
+		off := sent % len(tsClip)
+		end := min(off+chunk, len(tsClip))
+		if _, err := w.Write(tsClip[off:end]); err != nil {
+			break
+		}
+		sent += end - off
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		if ahead := time.Duration(float64(sent)/tsRate*float64(time.Second)) - time.Since(start); ahead > 0 {
+			time.Sleep(ahead)
+		}
+	}
+	return sent
+}
 
 func deviceMux(deviceID string, first int, count *atomic.Int64) *http.ServeMux {
 	base := func(r *http.Request) string { return "http://" + r.Host }
@@ -145,6 +186,10 @@ func deviceMux(deviceID string, first int, count *atomic.Int64) *http.ServeMux {
 	mux.HandleFunc("/stream/", func(w http.ResponseWriter, r *http.Request) {
 		log.Printf("stream %s for %s via Host %s", strings.TrimPrefix(r.URL.Path, "/stream/"), r.RemoteAddr, r.Host)
 		w.Header().Set("Content-Type", "video/mp2t")
+		if tsClip != nil {
+			log.Printf("stream %s ended after %d bytes", strings.TrimPrefix(r.URL.Path, "/stream/"), streamClip(w, r))
+			return
+		}
 		pkt := make([]byte, 188*64)
 		for i := 0; i < len(pkt); i += 188 {
 			pkt[i], pkt[i+1], pkt[i+2], pkt[i+3] = 0x47, 0x1F, 0xFF, 0x10
