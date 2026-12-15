@@ -52,3 +52,13 @@ func TestLiveSessionsAndWhatIsPlayingAreReadByKeyAndRatingKey(t *testing.T) {
 		{Key: "/livetv/sessions/72ca8128-32e2-4500-804a-7c7df1285b7a", RatingKey: "16880"},
 	}, playing, "a ratingKey is a number or a string on the wire")
 }
+
+func TestTranscodeSessionsReadTheIDEitherWayPMSWritesIt(t *testing.T) {
+	c, _ := recorder(t, map[string]string{
+		"GET /transcode/sessions": `{"MediaContainer":{"size":3,"TranscodeSession":[{"key":"b3ub8tqf4v85wnlo2v156fuh","videoDecision":"transcode"},
+			{"key":"/transcode/sessions/c3294dab-8bea-48ac-baee-4f429a05bd7d"},{"key":""}]}}`,
+	}, nil)
+	ids, err := c.TranscodeSessions(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b3ub8tqf4v85wnlo2v156fuh", "c3294dab-8bea-48ac-baee-4f429a05bd7d"}, ids)
+}

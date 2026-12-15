@@ -448,9 +448,12 @@ proxy:
     enabled: false
 ```
 
-Live TV still needs one Plex pod ("Live TV runs on one Plex pod"), and the
-plex.direct connection on the LoadBalancer Service stays pinned by its
-`ClientIP` affinity as below.
+A request naming a Live TV session or a running transcode goes instead to
+the pod whose Plex holds it, as "Live TV runs on one Plex pod" describes; the
+recordings and guides still hold Live TV to one pod unless
+`plex.liveTV.severalPods`. The plex.direct connection on the LoadBalancer
+Service stays pinned by its `ClientIP` affinity as below, and does not pass
+through the proxy.
 
 ### Sessions have to stay on one pod
 
@@ -1139,6 +1142,25 @@ rule. The converger reads only the lease holder's `/activities` before a
 delete, a map save or a reload; the other pods' loads write only their
 own files, so the shared guide is not at risk, but a DVR deleted while
 another pod's PMS loads has not been tried.
+
+**Playback across pods** needs the proxy tier (`proxy.enabled`), and is
+proven only in its tests. A live session exists only in the Plex that tuned
+it: the transcoder reads it from that PMS's own loopback
+(`http://127.0.0.1:32400/livetv/sessions/<id>/...`), and any other PMS
+answers 404. The tune names no session yet, so it lands wherever its client
+hashes; the transcode that plays it has an id unrelated to the live
+session's (PMS's own jobs, `pkg/video/testdata/plex-video-jobs.jsonl`), so a
+hash would put it, and its segments, on another pod. The proxy therefore
+finds the pod rather than hashing (`cmd/proxy/owners.go`): a request naming
+a live session, in its path or as its `path=` or `key=` query parameter, goes
+to the pod whose manager says its Plex lists that session
+(`/internal/holds?live=<id>`, from PMS's `/livetv/sessions`), and the
+transcode it starts is remembered there; a request naming only a transcode
+goes to the pod listing it (`?transcode=<id>`, from `/transcode/sessions`).
+Each proxy asks every pod at most once per session and remembers the answer
+for ten minutes past its last use, a miss for two seconds. Not yet seen
+with a real client: that a Live TV transcode names its live session in
+`path=`, as the item key `/status/sessions` reports for it does.
 
 What is not a reason: client sign-in. A pod without the plex.tv Lease still
 reaches `servers.plex.tv`, where PMS checks a token it has not seen. On the

@@ -70,3 +70,51 @@ func transcodeSession(path string) string {
 	id, _, _ := strings.Cut(rest, "/")
 	return strings.TrimSpace(id)
 }
+
+// Route is what a request says about the Plex it has to reach.
+type Route struct {
+	// Key hashes the request onto a pod when nothing pins it
+	// (SessionKey).
+	Key string
+	// Live is the Live TV session the request reads or reports on: in its
+	// path (/livetv/sessions/<id>/...), or named by its path= or key= query
+	// parameter, as a transcode of it and a player's timeline do. A live
+	// session exists only in the Plex that tuned it.
+	Live string
+	// Transcode is the transcode session the request starts or reads.
+	Transcode string
+}
+
+// RouteOf reads a request's Route.
+//
+// A Live TV play cannot be pinned by a hash: the tune that makes the live
+// session names neither it nor the transcode that later plays it, and the
+// live session's id and the transcode's are unrelated values (PMS's own
+// transcoder jobs, pkg/video/testdata/plex-video-jobs.jsonl). So Live and
+// Transcode are carried for the caller to find the pod that holds them.
+func RouteOf(r *http.Request) Route {
+	query := r.URL.Query()
+	rt := Route{Key: SessionKey(r), Transcode: strings.TrimSpace(query.Get("session"))}
+	if rt.Transcode == "" {
+		rt.Transcode = transcodeSession(r.URL.Path)
+	}
+	for _, s := range []string{r.URL.Path, query.Get("path"), query.Get("key")} {
+		if id := liveSession(s); id != "" {
+			rt.Live = id
+			break
+		}
+	}
+	return rt
+}
+
+// liveSession returns the live session s names, as in
+// /livetv/sessions/<id>/<key>/index.m3u8 or /livetv/sessions/<id>, or "".
+func liveSession(s string) string {
+	_, rest, ok := strings.Cut(s, "/livetv/sessions/")
+	if !ok {
+		return ""
+	}
+	id, _, _ := strings.Cut(rest, "/")
+	id, _, _ = strings.Cut(id, "?")
+	return strings.TrimSpace(id)
+}

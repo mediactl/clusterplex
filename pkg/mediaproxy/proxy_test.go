@@ -50,7 +50,7 @@ func newProxy(t *testing.T, upstream string, r Resolver) *Handler {
 	t.Helper()
 	return &Handler{
 		Logger:   slog.New(slog.DiscardHandler),
-		Upstream: func(context.Context, string) (string, error) { return upstream, nil },
+		Upstream: func(context.Context, Route) (string, error) { return upstream, nil },
 		Resolver: r,
 		Timeout:  2 * time.Second,
 	}
@@ -146,7 +146,7 @@ func TestRequestsWaitForPlexInsteadOfFailingDuringAFailover(t *testing.T) {
 	ready := make(chan struct{})
 	h := &Handler{
 		Logger: slog.New(slog.DiscardHandler),
-		Upstream: func(ctx context.Context, _ string) (string, error) {
+		Upstream: func(ctx context.Context, _ Route) (string, error) {
 			<-ready
 			return plex.URL, nil
 		},
@@ -174,7 +174,7 @@ func TestRequestsWaitForPlexInsteadOfFailingDuringAFailover(t *testing.T) {
 func TestRequestsGiveUpWithServiceUnavailableWhenNoPlexAppears(t *testing.T) {
 	h := &Handler{
 		Logger:   slog.New(slog.DiscardHandler),
-		Upstream: func(context.Context, string) (string, error) { return "", ErrNoUpstream },
+		Upstream: func(context.Context, Route) (string, error) { return "", ErrNoUpstream },
 		Resolver: &stubResolver{},
 		Timeout:  100 * time.Millisecond,
 	}

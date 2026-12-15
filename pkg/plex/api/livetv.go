@@ -379,3 +379,29 @@ func (c *Client) Identity(ctx context.Context) (string, error) {
 func (c *Client) ReloadGuide(ctx context.Context, dvrKey string) error {
 	return c.do(ctx, http.MethodPost, "/livetv/dvrs/"+url.PathEscape(dvrKey)+"/reloadGuide", nil, nil)
 }
+
+// TranscodeSessions lists the ids of PMS's running transcodes
+// (/transcode/sessions), each as a player's transcode requests name it:
+// the session= of its start and the <id> of
+// /video/:/transcode/universal/session/<id>/. PMS writes a key as the bare
+// id there and as /transcode/sessions/<id> in /status/sessions; both read
+// as the id.
+func (c *Client) TranscodeSessions(ctx context.Context) ([]string, error) {
+	var out struct {
+		MediaContainer struct {
+			TranscodeSession []struct {
+				Key string `json:"key"`
+			} `json:"TranscodeSession"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/transcode/sessions", nil, &out); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(out.MediaContainer.TranscodeSession))
+	for _, s := range out.MediaContainer.TranscodeSession {
+		if id := strings.TrimPrefix(s.Key, "/transcode/sessions/"); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}

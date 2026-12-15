@@ -113,6 +113,10 @@ func run() int {
 		},
 		Logger: logging.SubsystemLogger(logger, "proxy.router"),
 	}
+	// Sessions that live in one Plex only, found by asking the pods: a Live
+	// TV play and the transcode that plays it hash apart.
+	owners := &Owners{Targets: router.Targets}
+	router.OnGone = owners.Forget
 	go router.Run(ctx)
 
 	bytesServed := promauto.NewCounter(prometheus.CounterOpts{
@@ -135,13 +139,7 @@ func run() int {
 	}
 
 	handler := &mediaproxy.Handler{
-		Upstream: func(ctx context.Context, sessionKey string) (string, error) {
-			target, err := await(ctx, sessionKey)
-			if err != nil {
-				return "", err
-			}
-			return "http://" + target.Address, nil
-		},
+		Upstream: upstream(owners, router.Target, await),
 		Resolver: &mediaproxy.HTTPResolver{
 			// Media is authorized and resolved by the manager beside the Plex
 			// that owns this client, so a resolve and the request it is for

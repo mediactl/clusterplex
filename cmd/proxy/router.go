@@ -29,6 +29,8 @@ type Router struct {
 	Tracker  *plexroute.PodTracker
 	Logger   *slog.Logger
 	Interval time.Duration
+	// OnGone, when set, is told of each pod that stopped serving.
+	OnGone func(pod string)
 
 	mu      sync.RWMutex
 	ring    *hashring.Ring
@@ -76,12 +78,42 @@ func (r *Router) refresh(ctx context.Context) {
 
 	r.mu.Lock()
 	had := r.ring != nil && len(r.ring.Members()) > 0
+	var gone []string
+	for pod := range r.targets {
+		if _, ok := targets[pod]; !ok {
+			gone = append(gone, pod)
+		}
+	}
 	r.ring, r.targets = hashring.New(members...), targets
 	r.mu.Unlock()
+	if r.OnGone != nil {
+		for _, pod := range gone {
+			r.OnGone(pod)
+		}
+	}
 
 	if len(members) == 0 && had {
 		r.Logger.Warn("no pod is serving Plex; requests will wait")
 	}
+}
+
+// Target returns a serving pod by name.
+func (r *Router) Target(pod string) (plexroute.Target, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	t, ok := r.targets[pod]
+	return t, ok
+}
+
+// Targets returns the pods serving now.
+func (r *Router) Targets() []plexroute.Target {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]plexroute.Target, 0, len(r.targets))
+	for _, t := range r.targets {
+		out = append(out, t)
+	}
+	return out
 }
 
 // Locate returns the pod that owns a session, if any is serving.

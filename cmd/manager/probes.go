@@ -12,6 +12,7 @@ func (m *Manager) probeHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
 	m.registerResolve(mux)
+	m.registerHolds(mux)
 	m.registerMaintenance(mux)
 	m.registerScan(mux)
 	m.registerLibrary(mux)

@@ -88,3 +88,30 @@ func TestATranscodeSessionBeatsTheDevice(t *testing.T) {
 	})
 	assert.Equal(t, "abc123", SessionKey(r))
 }
+
+func TestRouteOfNamesTheLiveSessionWhereverTheRequestCarriesIt(t *testing.T) {
+	for target, want := range map[string]Route{
+		// A player reading the live session directly.
+		"/livetv/sessions/79290666-a30d/t55ke0ps/index.m3u8": {Live: "79290666-a30d"},
+		// A transcode of it: the item a live play names is its session.
+		"/video/:/transcode/universal/start.mpd?path=%2Flivetv%2Fsessions%2F79290666-a30d&session=b3ub8tqf":                   {Key: "b3ub8tqf", Live: "79290666-a30d", Transcode: "b3ub8tqf"},
+		"/video/:/transcode/universal/decision?path=%2Flivetv%2Fsessions%2F79290666-a30d%2Fkey%2Findex.m3u8&session=b3ub8tqf": {Key: "b3ub8tqf", Live: "79290666-a30d", Transcode: "b3ub8tqf"},
+		// A player's timeline while it watches.
+		"/:/timeline?key=%2Flivetv%2Fsessions%2F79290666-a30d&state=playing": {Live: "79290666-a30d"},
+		// Its segments name only the transcode.
+		"/video/:/transcode/universal/session/b3ub8tqf/0/00001.m4s": {Key: "b3ub8tqf", Transcode: "b3ub8tqf"},
+		// A library item names neither.
+		"/video/:/transcode/universal/start.m3u8?path=%2Flibrary%2Fmetadata%2F1&session=abc": {Key: "abc", Transcode: "abc"},
+		"/library/metadata/1": {},
+	} {
+		assert.Equal(t, want, RouteOf(request(t, target, nil)), target)
+	}
+}
+
+func TestATuneNamesNoSession(t *testing.T) {
+	// The live session does not exist until the tune makes it: the tune is
+	// placed by its client like any other request, and whichever Plex
+	// answers it holds the session.
+	r := request(t, "/livetv/dvrs/1/channels/101/tune", map[string]string{"X-Plex-Client-Identifier": "device-1"})
+	assert.Equal(t, Route{Key: "device-1"}, RouteOf(r))
+}

@@ -41,10 +41,12 @@ type Handler struct {
 	// Upstream returns the base URL of the Plex to forward to, waiting for one
 	// to become available if a failover is in progress.
 	//
-	// sessionKey identifies the client, so that an implementation serving
-	// several Plex instances can keep one client on one of them. It is empty
-	// for requests that carry nothing to identify a client.
-	Upstream func(ctx context.Context, sessionKey string) (string, error)
+	// rt.Key identifies the client, so that an implementation serving
+	// several Plex instances can keep one client on one of them; it is empty
+	// for requests that carry nothing to identify a client. rt.Live and
+	// rt.Transcode name sessions that exist in one Plex only, for an
+	// implementation to send the request to the one holding them.
+	Upstream func(ctx context.Context, rt Route) (string, error)
 	Resolver Resolver
 	Timeout  time.Duration
 	Logger   *slog.Logger
@@ -127,7 +129,7 @@ func (h *Handler) serveMedia(ctx context.Context, w http.ResponseWriter, r *http
 // forward proxies the request to Plex, waiting for one if a failover is in
 // progress so that a transition is a pause rather than an error.
 func (h *Handler) forward(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	base, err := h.Upstream(ctx, SessionKey(r))
+	base, err := h.Upstream(ctx, RouteOf(r))
 	if err != nil || base == "" {
 		h.Logger.Warn("no Plex available for request", "path", r.URL.Path, "err", err)
 		http.Error(w, "Plex Media Server is not available", http.StatusServiceUnavailable)
