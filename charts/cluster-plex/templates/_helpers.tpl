@@ -95,8 +95,11 @@ advertises another address, which works until a client signs in.
 {{- if not .Values.httpRoute.parentRefs -}}
 {{- fail "httpRoute.enabled needs httpRoute.parentRefs: the Gateway (name, namespace, and sectionName for one listener) the route attaches to; a route with no parent is attached to nothing" -}}
 {{- end -}}
-{{- if gt (int .Values.plex.replicas) 1 -}}
-{{- fail (printf "httpRoute.enabled needs plex.replicas 1 (it is %v): through a Gateway every client arrives from the Gateway's own address, so the client Service's ClientIP affinity pins all of them to one pod and a session spread across pods loses its transcode (ADR-0005). Reach several Plex pods through the LoadBalancer Service instead" .Values.plex.replicas) -}}
+{{- /* Several Plex pods behind a Gateway need the proxy tier: Envoy spreads
+       requests round robin, and only the proxy's hash of the session keeps a
+       transcode's segments on the pod that made them. */}}
+{{- if and (gt (int .Values.plex.replicas) 1) (not .Values.proxy.enabled) -}}
+{{- fail (printf "httpRoute.enabled needs plex.replicas 1 (it is %v) or proxy.enabled: through a Gateway every client arrives from the Gateway's own address, so the client Service's ClientIP affinity pins all of them to one pod and a session spread across pods loses its transcode (ADR-0005). Set proxy.enabled to route the Gateway through the proxy tier, which pins each session by its identifiers, or reach several Plex pods through the LoadBalancer Service instead" .Values.plex.replicas) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

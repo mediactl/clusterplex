@@ -423,10 +423,12 @@ service:
 # (https://plex.example.com:443) so Plex advertises it; clients that follow
 # the plex.direct connection plex.tv publishes still need the L4 path (see
 # docs/configuration.md, "Advertising an address clients can use"). The
-# chart refuses it with more than one Plex pod: through a Gateway every
-# client arrives from the Gateway's own address, so the client Service's
-# ClientIP affinity pins all of them to one pod and a session spread across
-# pods loses its transcode (ADR-0005).
+# chart refuses it with more than one Plex pod unless proxy.enabled: through
+# a Gateway every client arrives from the Gateway's own address, so the
+# client Service's ClientIP affinity pins all of them to one pod, Envoy
+# spreads requests round robin, and a session spread across pods loses its
+# transcode (ADR-0005). With proxy.enabled the route reaches the proxy tier
+# instead, which pins each transcode session to one Plex pod.
 httpRoute:
   enabled: false
   annotations: {}
@@ -459,7 +461,10 @@ httpRoute:
 # Enabled, it gets a LoadBalancer Service of its own, <fullname>-proxy. The
 # client Service above stays, and stays what Plex advertises unless
 # plex.externalURL names the proxy's hostname: set it, or no client that
-# follows the advertisement reaches the proxy.
+# follows the advertisement reaches the proxy. With httpRoute.enabled the
+# route goes to the proxy too, through its ClusterIP Service <fullname>-route,
+# which is what lets several Plex pods serve a Gateway: set
+# proxy.service.enabled false when only the Gateway reaches it.
 proxy:
   enabled: false
   # Scheduling, as plex's. The proxy has its own LoadBalancer Service, so
@@ -484,6 +489,9 @@ proxy:
   # The proxy's own LoadBalancer Service; externalTrafficPolicy is Local here
   # too, so media does not hairpin between nodes.
   service:
+    # Render the LoadBalancer at all. Off when the proxy is reached only
+    # through httpRoute, which needs no address of its own.
+    enabled: true
     # Empty asks for whatever the load balancer implementation assigns.
     loadBalancerIP: ""
     annotations: {}

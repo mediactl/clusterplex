@@ -416,11 +416,41 @@ httpRoute:
           port: 8080
 ```
 
-The chart refuses the route with more than one Plex pod. Through a Gateway
-every client arrives from the Gateway's own address, so the client Service's
-`ClientIP` affinity below pins all of them to one pod, and a session spread
-across pods loses its transcode. Several pods are reached through the
-LoadBalancer Service.
+The chart refuses the route with more than one Plex pod unless
+`proxy.enabled`. Through a Gateway every client arrives from the Gateway's own
+address, so the client Service's `ClientIP` affinity below would pin all of
+them to one pod; and the Gateway does not use that Service's affinity anyway:
+Cilium's Envoy balances the route's backend round robin, request by request
+(talos, 2026-12-14: the generated cluster sets no `lbPolicy`, and Cilium's
+`lb-l7-algorithm` offers only `round_robin`, `least_request` and `random`). A
+transcode's segments live on the pod that started it, so a session spread
+across pods loses its transcode.
+
+With `proxy.enabled` the route's Service selects the proxy pods instead of
+Plex's, and the proxy pins each request to one Plex pod by a consistent hash of
+its session (`pkg/mediaproxy.SessionKey`). A transcode's own session ID comes
+first, from the `session=` query parameter of the request that starts it and
+from the `/:/transcode/.../session/<id>/` path of every segment request, which
+a player fetching what its playlist lists sends with no Plex headers at all.
+Then `X-Plex-Session-Identifier`, `X-Plex-Client-Identifier` and
+`X-Plex-Device-Name`, as headers and then as query parameters. Set
+`proxy.service.enabled: false` when only the Gateway reaches the proxy, so it
+takes no LoadBalancer address of its own:
+
+```yaml
+plex:
+  replicas: 3
+httpRoute:
+  enabled: true
+proxy:
+  enabled: true
+  service:
+    enabled: false
+```
+
+Live TV still needs one Plex pod ("Live TV runs on one Plex pod"), and the
+plex.direct connection on the LoadBalancer Service stays pinned by its
+`ClientIP` affinity as below.
 
 ### Sessions have to stay on one pod
 

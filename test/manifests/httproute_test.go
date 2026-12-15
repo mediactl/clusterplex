@@ -129,3 +129,28 @@ func TestHTTPRouteTakesExtraRules(t *testing.T) {
 	require.Len(t, backends, 1)
 	assert.Equal(t, "cp-route", backends[0].(map[string]any)["name"], "every other path still reaches Plex")
 }
+
+// TestHTTPRouteReachesSeveralPodsThroughTheProxy: with proxy.enabled the
+// chart renders the route with several Plex pods, and the route's ClusterIP
+// Service selects the proxy pods, not Plex's: Envoy spreads a Gateway's
+// requests round robin, and only the proxy's hash of the session keeps a
+// transcode's segments on the pod that made them (talos, 2026-12-14). The
+// proxy's own LoadBalancer is left out with proxy.service.enabled false.
+func TestHTTPRouteReachesSeveralPodsThroughTheProxy(t *testing.T) {
+	objs := renderObjects(t, "--set", "plex.replicas=3", "--set", "httpRoute.enabled=true",
+		"--set-json", `httpRoute.parentRefs=[{"name":"cilium"}]`,
+		"--set", "proxy.enabled=true", "--set", "proxy.service.enabled=false")
+	require.NotNil(t, find(objs, "HTTPRoute", "cp"), "no HTTPRoute rendered")
+	require.NotNil(t, find(objs, "Deployment", "cp-proxy"), "no proxy rendered")
+	assert.Nil(t, find(objs, "Service", "cp-proxy"), "the proxy's LoadBalancer rendered with proxy.service.enabled false")
+	svc := find(objs, "Service", "cp-route")
+	require.NotNil(t, svc, "no route Service rendered")
+	assert.Equal(t, "proxy", svc.get("spec", "selector", "app.kubernetes.io/component"), "the proxy pods")
+	ports, _ := svc.get("spec", "ports").([]any)
+	require.Len(t, ports, 1)
+	assert.Equal(t, "pms", ports[0].(map[string]any)["targetPort"], "the proxy's port")
+
+	withLB := renderObjects(t, "--set", "plex.replicas=3", "--set", "httpRoute.enabled=true",
+		"--set-json", `httpRoute.parentRefs=[{"name":"cilium"}]`, "--set", "proxy.enabled=true")
+	require.NotNil(t, find(withLB, "Service", "cp-proxy"), "the proxy's LoadBalancer is on by default")
+}

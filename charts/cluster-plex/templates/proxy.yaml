@@ -103,9 +103,11 @@ spec:
           secret:
             secretName: {{ .Values.proxy.tls.secretName }}
         {{- end }}
+{{- if .Values.proxy.service.enabled }}
 ---
 # The media proxy's own LoadBalancer. Not the Service Plex advertises unless
-# plex.externalURL names it.
+# plex.externalURL names it. Off (proxy.service.enabled) when only a Gateway
+# reaches the proxy, through the route's ClusterIP Service.
 apiVersion: v1
 kind: Service
 metadata:
@@ -130,4 +132,5 @@ spec:
     - name: pms
       port: 32400
       targetPort: pms
+{{- end }}
 {{- end }}

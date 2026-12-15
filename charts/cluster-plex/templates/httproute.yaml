@@ -4,10 +4,13 @@ named, every path, to port 32400 of the route's own ClusterIP Service
 (values.yaml, httpRoute), after
 httpRoute.extraRules -- rules of the operator's own, verbatim, such as
 clustarr's /art on its ui, which the Gateway prefers over / as the longer
-path prefix whatever the order. Rendered
-only with one Plex pod, which cluster-plex.validate holds: through a Gateway
-every client arrives from the Gateway's own address, and the client Service's
-ClientIP affinity would pin all of them to one pod (ADR-0005).
+path prefix whatever the order. Rendered with one Plex pod, or with several
+and proxy.enabled, which cluster-plex.validate holds: through a Gateway every
+client arrives from the Gateway's own address, so the client Service's
+ClientIP affinity would pin all of them to one pod (ADR-0005), and Envoy
+itself spreads requests round robin. With proxy.enabled the route's Service
+selects the proxy pods instead, which pin each transcode session to one Plex
+pod by a consistent hash (pkg/mediaproxy.SessionKey).
 */}}
 {{- if .Values.httpRoute.enabled }}
 {{- /* The route's backend is a ClusterIP twin of the client Service. The
@@ -26,11 +29,11 @@ spec:
   selector:
     app.kubernetes.io/name: {{ include "cluster-plex.name" . }}
     app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: plex
+    app.kubernetes.io/component: {{ ternary "proxy" "plex" (.Values.proxy.enabled | default false) }}
   ports:
     - name: pms
       port: 32400
-      targetPort: proxy
+      targetPort: {{ ternary "pms" "proxy" (.Values.proxy.enabled | default false) }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

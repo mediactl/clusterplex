@@ -22,19 +22,51 @@ var sessionHeaders = []string{
 // SessionKey returns a stable identifier for the client behind a request, or
 // "" when it carries nothing to identify it.
 //
-// Plex clients send these as headers, but its own transcoder passes them as
-// query parameters, so both are checked. The header wins when both are present.
+// A transcode's own session comes first, wherever the request carries it. The
+// request that starts a transcode names it on the query string (session=),
+// and every request for its segments names it in the path
+// (/video/:/transcode/universal/session/<id>/...), often with nothing else: a
+// player fetching the segments a playlist lists sends no Plex headers. The
+// segments live on the pod that started the transcode, so the start and its
+// segments have to hash alike; keyed by the device, the start would land on
+// one pod and its segments on another.
+//
+// Otherwise Plex clients send the identifiers as headers, but its own
+// transcoder passes them as query parameters, so both are checked. The header
+// wins when both are present.
 func SessionKey(r *http.Request) string {
+	query := r.URL.Query()
+	if v := strings.TrimSpace(query.Get("session")); v != "" {
+		return v
+	}
+	if v := transcodeSession(r.URL.Path); v != "" {
+		return v
+	}
 	for _, name := range sessionHeaders {
 		if v := strings.TrimSpace(r.Header.Get(name)); v != "" {
 			return v
 		}
 	}
-	query := r.URL.Query()
-	for _, name := range append([]string{"session"}, sessionHeaders...) {
+	for _, name := range sessionHeaders {
 		if v := strings.TrimSpace(query.Get(name)); v != "" {
 			return v
 		}
 	}
 	return ""
+}
+
+// transcodeSession returns the session a transcode path names, as in
+// /video/:/transcode/universal/session/<id>/base/00001.ts or
+// /music/:/transcode/universal/session/<id>/..., or "" for any other path.
+func transcodeSession(path string) string {
+	_, rest, ok := strings.Cut(path, "/:/transcode/")
+	if !ok {
+		return ""
+	}
+	_, rest, ok = strings.Cut("/"+rest, "/session/")
+	if !ok {
+		return ""
+	}
+	id, _, _ := strings.Cut(rest, "/")
+	return strings.TrimSpace(id)
 }
