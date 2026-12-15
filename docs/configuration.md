@@ -428,12 +428,17 @@ across pods loses its transcode.
 
 With `proxy.enabled` the route's Service selects the proxy pods instead of
 Plex's, and the proxy pins each request to one Plex pod by a consistent hash of
-its session (`pkg/mediaproxy.SessionKey`). A transcode's own session ID comes
-first, from the `session=` query parameter of the request that starts it and
-from the `/:/transcode/.../session/<id>/` path of every segment request, which
-a player fetching what its playlist lists sends with no Plex headers at all.
-Then `X-Plex-Session-Identifier`, `X-Plex-Client-Identifier` and
-`X-Plex-Device-Name`, as headers and then as query parameters. Set
+its client (`pkg/mediaproxy.SessionKey`): `X-Plex-Client-Identifier`, then
+`X-Plex-Session-Identifier` and `X-Plex-Device-Name`, as headers and then as
+query parameters. A play's decision, its transcode's start and the player's
+timeline reports all name the device, so they reach one Plex, which makes the
+play's session from whichever comes first. Keyed by the transcode's own ID
+instead, the start and the timeline landed on two pods and the play counted
+twice (talos, 2026-12-15). A segment request names only its transcode, in the
+`/:/transcode/.../session/<id>/` path, with no Plex headers at all; the proxy
+that placed the start remembers where it put the transcode, and any other asks
+each pod's manager which Plex runs it (as it does for a Live TV play, below).
+Set
 `proxy.service.enabled: false` when only the Gateway reaches the proxy, so it
 takes no LoadBalancer address of its own:
 

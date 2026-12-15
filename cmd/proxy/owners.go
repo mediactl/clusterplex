@@ -192,9 +192,8 @@ func (o *Owners) clock() time.Time {
 //
 // A request naming a live session goes where it lives, and a transcode it
 // starts is remembered there. One naming only a transcode goes to the pod
-// running it. Neither found, the ring decides, as it decides a transcode's
-// start: the transcode is keyed first in mediaproxy.SessionKey, so its
-// segments then hash where it started even before any pod lists it.
+// running it. Neither found, the ring decides by the client, as it decides a
+// library transcode's start (upstream remembers where).
 func (o *Owners) pinned(ctx context.Context, rt mediaproxy.Route) string {
 	if rt.Live != "" {
 		pod := o.Find(ctx, ownedLive, rt.Live)
@@ -228,6 +227,14 @@ func upstream(
 		t, err := await(ctx, rt.Key)
 		if err != nil {
 			return "", err
+		}
+		// A transcode placed by its client, as a decision or a start is,
+		// runs on that client's pod. Its segments name only the transcode,
+		// whose id hashes elsewhere: remembered, this proxy sends them
+		// there without asking, and any other asks the pod, which lists the
+		// transcode by the time its start has answered.
+		if rt.Transcode != "" && rt.Key != rt.Transcode {
+			owners.Remember(ownedTranscode, rt.Transcode, t.Pod)
 		}
 		return "http://" + t.Address, nil
 	}

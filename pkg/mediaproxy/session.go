@@ -5,43 +5,44 @@ import (
 	"strings"
 )
 
-// sessionHeaders identify a client, most specific first.
+// sessionHeaders identify a client, the one every request of a play
+// carries first.
 //
 // Plex caches state in each server process's memory and there is no bus to
 // invalidate it, so a client whose requests move between pods sees its own
 // changes come and go. Pinning a client to one pod avoids that without trying
-// to share memory. The session identifier is per playback session and the
-// client identifier is per device; either keeps a client in one place, and the
-// session one is preferred because it survives a device opening two of them.
+// to share memory. The client identifier is per device and rides on every
+// request a player makes, the transcode's start and its timeline reports
+// alike; the session identifier is per playback and not every request of a
+// play names it, so it only stands in when the device is not named.
 var sessionHeaders = []string{
-	"X-Plex-Session-Identifier",
 	"X-Plex-Client-Identifier",
+	"X-Plex-Session-Identifier",
 	"X-Plex-Device-Name",
 }
 
 // SessionKey returns a stable identifier for the client behind a request, or
 // "" when it carries nothing to identify it.
 //
-// A transcode's own session comes first, wherever the request carries it. The
-// request that starts a transcode names it on the query string (session=),
-// and every request for its segments names it in the path
-// (/video/:/transcode/universal/session/<id>/...), often with nothing else: a
-// player fetching the segments a playlist lists sends no Plex headers. The
-// segments live on the pod that started the transcode, so the start and its
-// segments have to hash alike; keyed by the device, the start would land on
-// one pod and its segments on another.
+// The client comes first. A play is a transcode's decision and start, which
+// name the transcode on the query string (session=), and the player's
+// timeline reports, which name only the item and the client: PMS makes the
+// play's session from whichever of them reaches it first, so they have to
+// reach the same pod. Keyed by the transcode, the start went where the
+// transcode's id hashed and the timeline where the device did, and the play
+// was split over two pods (talos, 2026-12-15).
 //
-// Otherwise Plex clients send the identifiers as headers, but its own
-// transcoder passes them as query parameters, so both are checked. The header
-// wins when both are present.
+// A transcode's segments name it only in the path
+// (/video/:/transcode/universal/session/<id>/...), often with nothing else: a
+// player fetching the segments a playlist lists sends no Plex headers. They
+// are keyed by the transcode, and the proxy finds the pod running it
+// (Route.Transcode) rather than trusting the hash.
+//
+// Plex clients send the identifiers as headers, or on the query string of a
+// URL handed to a media player that cannot set headers, so both are checked.
+// The header wins when both are present.
 func SessionKey(r *http.Request) string {
 	query := r.URL.Query()
-	if v := strings.TrimSpace(query.Get("session")); v != "" {
-		return v
-	}
-	if v := transcodeSession(r.URL.Path); v != "" {
-		return v
-	}
 	for _, name := range sessionHeaders {
 		if v := strings.TrimSpace(r.Header.Get(name)); v != "" {
 			return v
@@ -52,7 +53,10 @@ func SessionKey(r *http.Request) string {
 			return v
 		}
 	}
-	return ""
+	if v := strings.TrimSpace(query.Get("session")); v != "" {
+		return v
+	}
+	return transcodeSession(r.URL.Path)
 }
 
 // transcodeSession returns the session a transcode path names, as in

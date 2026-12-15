@@ -17,19 +17,19 @@ func request(t *testing.T, target string, headers map[string]string) *http.Reque
 	return r
 }
 
-func TestSessionKeyPrefersTheMostSpecificIdentifier(t *testing.T) {
-	// A device can hold several playback sessions, so the session identifier
-	// pins more precisely than the device one.
+func TestSessionKeyPrefersTheDevice(t *testing.T) {
+	// Every request of a play names the device; not every one names the
+	// playback session.
 	r := request(t, "/library/metadata/1", map[string]string{
 		"X-Plex-Session-Identifier": "session-1",
 		"X-Plex-Client-Identifier":  "device-1",
 	})
-	assert.Equal(t, "session-1", SessionKey(r))
+	assert.Equal(t, "device-1", SessionKey(r))
 }
 
-func TestSessionKeyFallsBackToTheDevice(t *testing.T) {
-	r := request(t, "/library/metadata/1", map[string]string{"X-Plex-Client-Identifier": "device-1"})
-	assert.Equal(t, "device-1", SessionKey(r))
+func TestSessionKeyFallsBackToThePlaybackSession(t *testing.T) {
+	r := request(t, "/library/metadata/1", map[string]string{"X-Plex-Session-Identifier": "session-1"})
+	assert.Equal(t, "session-1", SessionKey(r))
 }
 
 func TestSessionKeyReadsQueryParametersToo(t *testing.T) {
@@ -55,17 +55,26 @@ func TestSessionKeyIgnoresBlankValues(t *testing.T) {
 	assert.Empty(t, SessionKey(r))
 }
 
-func TestATranscodeAndItsSegmentsHashAlike(t *testing.T) {
-	// The start names the session on the query string beside the device's
-	// headers; a player fetching the segments its playlist lists sends no
-	// Plex headers at all. Both must reach the pod holding the segments.
-	start := request(t, "/video/:/transcode/universal/start.m3u8?session=abc123&path=%2Flibrary%2Fmetadata%2F1", map[string]string{
+func TestAPlayAndItsTimelinesHashAlike(t *testing.T) {
+	// PMS makes a play's session from its transcode's start or from the
+	// player's first timeline report, whichever reaches it first; both have
+	// to reach the same Plex. The start names the transcode beside the
+	// device, as headers or, on a URL handed to a media player, as query
+	// parameters; the timeline names only the item and the device.
+	timeline := request(t, "/:/timeline?ratingKey=1&key=%2Flibrary%2Fmetadata%2F1&state=playing&time=10000", map[string]string{
 		"X-Plex-Client-Identifier":  "device-1",
 		"X-Plex-Session-Identifier": "playback-1",
 	})
-	segment := request(t, "/video/:/transcode/universal/session/abc123/base/00001.ts", nil)
-	assert.Equal(t, "abc123", SessionKey(start))
-	assert.Equal(t, SessionKey(start), SessionKey(segment))
+	for name, start := range map[string]*http.Request{
+		"headers": request(t, "/video/:/transcode/universal/start.m3u8?session=abc123&path=%2Flibrary%2Fmetadata%2F1", map[string]string{
+			"X-Plex-Client-Identifier":  "device-1",
+			"X-Plex-Session-Identifier": "playback-1",
+		}),
+		"query": request(t, "/video/:/transcode/universal/start.mpd?session=abc123&path=%2Flibrary%2Fmetadata%2F1&X-Plex-Client-Identifier=device-1&X-Plex-Session-Identifier=other", nil),
+	} {
+		assert.Equal(t, "device-1", SessionKey(start), name)
+		assert.Equal(t, SessionKey(timeline), SessionKey(start), name)
+	}
 }
 
 func TestSessionKeyReadsTheTranscodeSessionFromThePath(t *testing.T) {
@@ -82,11 +91,12 @@ func TestSessionKeyReadsTheTranscodeSessionFromThePath(t *testing.T) {
 	}
 }
 
-func TestATranscodeSessionBeatsTheDevice(t *testing.T) {
+func TestTheDeviceBeatsTheTranscodeSession(t *testing.T) {
 	r := request(t, "/video/:/transcode/universal/session/abc123/base/00001.ts", map[string]string{
 		"X-Plex-Client-Identifier": "device-1",
 	})
-	assert.Equal(t, "abc123", SessionKey(r))
+	assert.Equal(t, "device-1", SessionKey(r))
+	assert.Equal(t, "abc123", RouteOf(r).Transcode, "the proxy still looks for the pod running it")
 }
 
 func TestRouteOfNamesTheLiveSessionWhereverTheRequestCarriesIt(t *testing.T) {

@@ -160,17 +160,39 @@ func TestAProxyThatRoutedTheStartSendsItsSegmentsWithoutAsking(t *testing.T) {
 	assert.Equal(t, before, c.pod("plex-2").asked.Load(), "remembered, not asked")
 }
 
-// TestALibraryTranscodeStaysWhereItsSessionHashes: nobody holds a
-// transcode before it starts, so its start goes where its id hashes; its
-// segments go there too, whether or not the pod lists it yet.
-func TestALibraryTranscodeStaysWhereItsSessionHashes(t *testing.T) {
+// TestALibraryPlayStaysOnItsDevicesPod: a movie's decision, start,
+// segments and timeline reports each reach a different proxy replica, as
+// the Gateway's round robin sends them, and all reach the pod the device
+// hashes to, though the transcode's id hashes elsewhere. Before this, the
+// transcode ran where its id hashed and the timeline made a second session
+// on the device's pod (talos, 2026-12-15).
+func TestALibraryPlayStaysOnItsDevicesPod(t *testing.T) {
 	c := newCluster(t)
-	want := c.ring.Locate("abc123")
 	device := map[string]string{"X-Plex-Client-Identifier": "device-1"}
-	assert.Equal(t, want, c.proxy()("/video/:/transcode/universal/start.m3u8?path=%2Flibrary%2Fmetadata%2F1&session=abc123", device))
-	assert.Equal(t, want, c.proxy()("/video/:/transcode/universal/session/abc123/base/00001.ts", nil), "before the pod lists it")
-	c.pod(want).transcodes["abc123"] = true
-	assert.Equal(t, want, c.proxy()("/video/:/transcode/universal/session/abc123/base/00002.ts", nil), "after")
+	want := c.ring.Locate("device-1")
+	transcode := c.keyAwayFrom(t, want, "abc")
+	q := "?path=%2Flibrary%2Fmetadata%2F1&session=" + transcode
+	assert.Equal(t, want, c.proxy()("/video/:/transcode/universal/decision"+q, device), "decision")
+	assert.Equal(t, want, c.proxy()("/video/:/transcode/universal/start.mpd"+q, device), "start")
+	// The pod lists a transcode by the time its start has answered.
+	c.pod(want).transcodes[transcode] = true
+	assert.Equal(t, want, c.proxy()("/video/:/transcode/universal/session/"+transcode+"/0/00001.m4s", nil), "a segment, on a proxy that never saw the start")
+	assert.Equal(t, want, c.proxy()("/:/timeline?ratingKey=1&key=%2Flibrary%2Fmetadata%2F1&state=playing", device), "the timeline")
+	assert.Equal(t, want, c.proxy()("/video/:/transcode/universal/stop?session="+transcode, nil), "a stop naming only the transcode")
+}
+
+// TestAProxyThatPlacedALibraryStartSendsItsSegmentsWithoutAsking: the
+// proxy that put a start on its device's pod sends the segments there
+// before asking, even before the pod lists the transcode.
+func TestAProxyThatPlacedALibraryStartSendsItsSegmentsWithoutAsking(t *testing.T) {
+	c := newCluster(t)
+	want := c.ring.Locate("device-1")
+	transcode := c.keyAwayFrom(t, want, "abc")
+	proxy := c.proxy()
+	assert.Equal(t, want, proxy("/video/:/transcode/universal/start.m3u8?path=%2Flibrary%2Fmetadata%2F1&session="+transcode+"&X-Plex-Client-Identifier=device-1", nil))
+	asked := c.pod(want).asked.Load()
+	assert.Equal(t, want, proxy("/video/:/transcode/universal/session/"+transcode+"/base/00001.ts", nil))
+	assert.Equal(t, asked, c.pod(want).asked.Load(), "remembered, not asked")
 }
 
 // TestAMissIsRememberedBriefly: a session no pod holds is asked about once
