@@ -463,6 +463,13 @@ func (c *Controller) writeStatus(ctx context.Context, u *unstructured.Unstructur
 		}
 		status["missing"] = list
 	}
+	if len(out.Labels) > 0 {
+		list := make([]any, len(out.Labels))
+		for i, l := range out.Labels {
+			list[i] = l
+		}
+		status["labels"] = list
+	}
 	for k, img := range map[string]*ImageState{"poster": out.Poster, "background": out.Background} {
 		if img != nil {
 			m := map[string]any{"url": img.URL, "sha1": img.SHA1}
@@ -539,6 +546,7 @@ func previousOf(u *unstructured.Unstructured) Previous {
 	p.Adopted, _, _ = unstructured.NestedBool(u.Object, "status", "adopted")
 	p.Poster = imageOf(u, "poster")
 	p.Background = imageOf(u, "background")
+	p.Labels, _, _ = unstructured.NestedStringSlice(u.Object, "status", "labels")
 	return p
 }
 

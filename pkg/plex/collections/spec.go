@@ -33,6 +33,8 @@ type Spec struct {
 	Background     *Image          `json:"background,omitempty"`
 	Settings       *Settings       `json:"settings,omitempty"`
 	Visibility     *Visibility     `json:"visibility,omitempty"`
+	// Labels are the Plex labels the collection carries.
+	Labels []string `json:"labels,omitempty"`
 }
 
 // Filter is a smart collection's filter: the top level's match (all or

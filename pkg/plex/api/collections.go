@@ -49,6 +49,15 @@ type Collection struct {
 	// titleSort nobody set.
 	Summary   string `json:"summary"`
 	TitleSort string `json:"titleSort"`
+	// Labels are the collection's labels, as a read of the one collection
+	// lists them ("Label": [{"tag": "x"}]); a list of collections may omit
+	// them.
+	Labels []Tag `json:"Label"`
+}
+
+// Tag is one tag of an item: a label, a genre.
+type Tag struct {
+	Tag string `json:"tag"`
 }
 
 // UnmarshalJSON reads smart as Plex sends it: "1", 1 or true.
@@ -249,6 +258,31 @@ func (c *Client) EditCollection(ctx context.Context, sectionKey, ratingKey, fiel
 	}
 	q := url.Values{"type": {collectionType}, "id": {ratingKey}, field + ".value": {value}, field + ".locked": {"1"}}
 	return c.do(ctx, http.MethodPut, "/library/sections/"+url.PathEscape(sectionKey)+"/all", q, nil)
+}
+
+// EditCollectionLabels adds labels to a collection and removes others from
+// it, each locked as Plex Web does (plexapi's _tagHelper: label[i].tag.tag
+// for each added, label[].tag.tag- for the removed, joined by commas). The
+// collection's other labels are left as they are. Not confirmed on a live
+// server.
+func (c *Client) EditCollectionLabels(ctx context.Context, sectionKey, ratingKey string, add, remove []string) error {
+	path := "/library/sections/" + url.PathEscape(sectionKey) + "/all"
+	if len(add) > 0 {
+		q := url.Values{"type": {collectionType}, "id": {ratingKey}, "label.locked": {"1"}}
+		for i, l := range add {
+			q.Set("label["+strconv.Itoa(i)+"].tag.tag", l)
+		}
+		if err := c.do(ctx, http.MethodPut, path, q, nil); err != nil {
+			return err
+		}
+	}
+	if len(remove) > 0 {
+		q := url.Values{"type": {collectionType}, "id": {ratingKey}, "label.locked": {"1"}, "label[].tag.tag-": {strings.Join(remove, ",")}}
+		if err := c.do(ctx, http.MethodPut, path, q, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CollectionPrefs reads a collection's mode and order.

@@ -28,6 +28,8 @@ type fakeCollection struct {
 	Children                                                   []string
 	Mode, Order                                                int
 	Posters, Arts                                              []api.Poster
+	// Labels are the collection's labels, as Plex holds them.
+	Labels []string
 }
 
 // write is a request that changed something.
@@ -199,6 +201,13 @@ func (f *fakePMS) colJSON(rk string, c *fakeCollection) map[string]any {
 	if c.TitleSort != "" {
 		m["titleSort"] = c.TitleSort
 	}
+	if len(c.Labels) > 0 {
+		var tags []map[string]string
+		for _, l := range c.Labels {
+			tags = append(tags, map[string]string{"tag": l})
+		}
+		m["Label"] = tags
+	}
 	return m
 }
 
@@ -248,6 +257,20 @@ func (f *fakePMS) serve(w http.ResponseWriter, r *http.Request) {
 		for field, ptr := range map[string]*string{"title": &c.Title, "summary": &c.Summary, "titleSort": &c.TitleSort} {
 			if v, ok := q[field+".value"]; ok {
 				*ptr = v[0]
+			}
+		}
+		// Labels, as plexapi's _tagHelper sends them: label[i].tag.tag adds
+		// one, label[].tag.tag- removes the comma-joined ones.
+		for k, v := range q {
+			switch {
+			case k == "label[].tag.tag-":
+				for _, gone := range strings.Split(v[0], ",") {
+					c.Labels = slices.DeleteFunc(c.Labels, func(l string) bool { return strings.EqualFold(l, gone) })
+				}
+			case strings.HasPrefix(k, "label[") && strings.HasSuffix(k, "].tag.tag"):
+				if !slices.Contains(c.Labels, v[0]) {
+					c.Labels = append(c.Labels, v[0])
+				}
 			}
 		}
 

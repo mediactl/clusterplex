@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -95,6 +96,9 @@ type Previous struct {
 	// HubLayout says a PlexHubLayout lists the collection: where its hub
 	// is promoted is the layout's, and spec.visibility is not applied.
 	HubLayout bool
+	// Labels are the labels the last sync put on the collection: the
+	// spec's then. One the spec no longer lists is taken off.
+	Labels []string
 }
 
 // Outcome is a sync's result, which the resource's status records.
@@ -113,6 +117,16 @@ type Outcome struct {
 	Action string
 	// PutBack names what Plex held differently and the sync put back.
 	PutBack []string
+	// Labels are the labels the spec lists, which the status records as
+	// the ones this controller keeps on the collection. A sync that did not
+	// reach Plex keeps the last sync's.
+	Labels []string
+}
+
+// Labeler is the part of Plex's API that edits a collection's labels. The
+// client implements it; a PMS that does not leaves labels alone.
+type Labeler interface {
+	EditCollectionLabels(ctx context.Context, sectionKey, ratingKey string, add, remove []string) error
 }
 
 // Outcome.Action's values.
@@ -176,7 +190,7 @@ func reasonOf(err error) string {
 // It never creates or changes anything before every rule of the filter
 // compiles, and never creates when Plex could not say what it holds.
 func (s *Syncer) Sync(ctx context.Context, namespace string, spec Spec, prev Previous) Outcome {
-	out := Outcome{RatingKey: prev.RatingKey, Adopted: prev.Adopted, Poster: prev.Poster, Background: prev.Background}
+	out := Outcome{RatingKey: prev.RatingKey, Adopted: prev.Adopted, Poster: prev.Poster, Background: prev.Background, Labels: prev.Labels}
 	if err := s.sync(ctx, namespace, spec, prev, &out); err != nil {
 		out.Reason, out.Message = reasonOf(err), err.Error()
 	}
@@ -295,6 +309,22 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 		}
 	}
 
+	// 5b. Labels: the spec's are put on, and one this controller put on
+	// that the spec no longer lists is taken off.
+	if l, ok := s.PMS.(Labeler); ok && (len(spec.Labels) > 0 || len(prev.Labels) > 0) {
+		changed, err := s.syncLabels(ctx, l, section.Key, col.RatingKey, spec.Labels, prev.Labels)
+		if err != nil {
+			return err
+		}
+		out.Labels = slices.Clone(spec.Labels)
+		if changed {
+			wrote = true
+			if !created {
+				notes = append(notes, "labels")
+			}
+		}
+	}
+
 	// 6. Presentation, each part only when stated. An image that cannot
 	// be set is reported, and holds back nothing else.
 	shown, err := s.present(ctx, section.Key, col, spec, prev, out)
@@ -336,6 +366,41 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 		out.Message = fmt.Sprintf("could not set the %s; %s", strings.Join(shown.problems, "; the "), out.Message)
 	}
 	return nil
+}
+
+// syncLabels puts want on the collection and takes off the labels of
+// before that want no longer lists, comparing without regard to case as
+// Plex does; it says whether it changed anything.
+func (s *Syncer) syncLabels(ctx context.Context, l Labeler, sectionKey, ratingKey string, want, before []string) (bool, error) {
+	col, err := s.PMS.Collection(ctx, ratingKey)
+	if err != nil {
+		return false, err
+	}
+	has := func(list []string, v string) bool {
+		return slices.ContainsFunc(list, func(x string) bool { return strings.EqualFold(x, v) })
+	}
+	var held []string
+	for _, t := range col.Labels {
+		held = append(held, t.Tag)
+	}
+	var add, remove []string
+	for _, w := range want {
+		if !has(held, w) && !has(add, w) {
+			add = append(add, w)
+		}
+	}
+	for _, b := range before {
+		if !has(want, b) && has(held, b) && !has(remove, b) {
+			remove = append(remove, b)
+		}
+	}
+	if len(add)+len(remove) == 0 {
+		return false, nil
+	}
+	if err := l.EditCollectionLabels(ctx, sectionKey, ratingKey, add, remove); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // fromCatalog is a TMDB collection's spec with what it leaves out filled
