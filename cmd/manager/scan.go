@@ -193,7 +193,8 @@ func (m *Manager) provisionedKeys(ctx context.Context) map[string]bool {
 	if len(out) > 0 {
 		return out
 	}
-	names := m.Config.Provision.LibraryNames()
+	prov := m.provision()
+	names := prov.LibraryNames()
 	if len(names) == 0 {
 		return out
 	}
@@ -208,7 +209,7 @@ func (m *Manager) provisionedKeys(ctx context.Context) map[string]bool {
 	}
 	// A library still under a former name is the same section.
 	for _, n := range names {
-		for _, s := range m.Config.Provision.SectionsTitled(sections, n) {
+		for _, s := range prov.SectionsTitled(sections, n) {
 			out[s.Key] = true
 		}
 	}

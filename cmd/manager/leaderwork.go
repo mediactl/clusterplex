@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/mediactl/clusterplex/pkg/clustarrlib"
 	"github.com/mediactl/clusterplex/pkg/logging"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/mediactl/clusterplex/pkg/clustarrwatch"
 	"github.com/mediactl/clusterplex/pkg/plex/activity"
@@ -44,7 +45,6 @@ func (m *Manager) pms() *plexapi.Client {
 // count the same, and has Plex fetch the decoders Live TV needs, which only
 // the pod reaching plex.tv can.
 func (m *Manager) startLeaderWork(ctx context.Context) {
-	prov := m.Config.Provision
 	store := m.tokenStore()
 	m.stopLeaderWork()
 	if m.xmltv != nil {
@@ -53,14 +53,16 @@ func (m *Manager) startLeaderWork(ctx context.Context) {
 		// the poll never copies a load PMS left over one.
 		m.learnBuiltOnLease(ctx)
 	}
+	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	m.mu.Lock()
 	m.stopLeader = cancel
+	m.leaderParent = parent
 	m.mu.Unlock()
 
-	if len(prov.Providers) > 0 || len(prov.Libraries) > 0 {
-		go m.provisionLoop(ctx)
-	}
+	// Always: a declaration from clustarr may come at any time, and the
+	// loop idles while there is nothing to provision.
+	go m.provisionLoop(ctx)
 	if m.Config.Clustarr.Enabled && m.Dynamic != nil {
 		go m.watchClustarr(ctx)
 		go m.collectionsLoop(ctx)
@@ -146,7 +148,7 @@ func (m *Manager) countLibrary(ctx context.Context) {
 func (m *Manager) provisionLoop(ctx context.Context) {
 	log := logging.SubsystemLogger(m.Logger, "provision")
 	p := &plexprovision.Provisioner{
-		PMS: m.pms(), Config: m.Config.Provision, Logger: log,
+		PMS: m.pms(), Logger: log,
 		Drift: func(lib string, drifted bool) {
 			v := 0.0
 			if drifted {
@@ -161,7 +163,20 @@ func (m *Manager) provisionLoop(ctx context.Context) {
 	}
 	backoff := min(provisionBackoffStart, every)
 	for {
+		// What to provision is read each pass: a stored declaration from
+		// clustarr, else the values (declared.go).
+		p.Config = m.provision()
+		if len(p.Config.Providers) == 0 && len(p.Config.Libraries) == 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(every):
+			}
+			continue
+		}
+		m.declared.provisionMu.Lock()
 		res, err := p.Run(ctx)
+		m.declared.provisionMu.Unlock()
 		if ctx.Err() != nil {
 			return
 		}
@@ -237,8 +252,8 @@ func (m *Manager) watchClustarr(ctx context.Context) {
 		PMS:           m.pms(),
 		ItemID:        m.plexItemID,
 		RefreshAtOnce: m.Config.Clustarr.RefreshesAtOnce(),
-		MovieProvider: m.Config.Provision.ProviderFor("movie"),
-		TVProvider:    m.Config.Provision.ProviderFor("show"),
+		MovieProvider: m.provision().ProviderFor("movie"),
+		TVProvider:    m.provision().ProviderFor("show"),
 		Logger:        logging.SubsystemLogger(m.Logger, "clustarr.watch"),
 		Counters: clustarrwatch.Counters{
 			Scans:      func(scope string) { m.Metrics.ClustarrScans.WithLabelValues(scope).Inc() },
@@ -262,14 +277,14 @@ func (m *Manager) watchClustarr(ctx context.Context) {
 		// scanner never runs for those sections.
 		// By title, a former one included: a file seeds before the
 		// provisioner's rename as after it.
-		seeder := &plexseed.Seeder{DB: m.pool, Libraries: m.Config.Provision.LibraryTitles()}
+		seeder := &plexseed.Seeder{DB: m.pool, Libraries: m.provision().LibraryTitles()}
 		// Files is the library as this pod mounts it, where Plex reads it:
 		// the sweep takes a file Plex scanned that is gone off its item.
 		w.Projection = &plexproject.Projector{
 			DB: m.pool, Seeder: seeder, Refresh: w, Logger: logging.SubsystemLogger(m.Logger, "projection"),
 			Files: &plexproject.DiskFiles{},
 		}
-		if len(m.Config.Provision.LibraryNames()) > 0 {
+		if len(m.provision().LibraryNames()) > 0 {
 			// Provisioning reports the sections it owns. Until it has,
 			// a change in a clustarr library waits rather than reaching
 			// Plex; with no libraries to provision there is nothing to

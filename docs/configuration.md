@@ -830,6 +830,39 @@ plex:
   finds nothing to do. `pathMappings` must cover every clustarr root
   folder, or its files are counted as unmappable and never projected.
 
+### Declared by clustarr instead of by values
+
+clustarr can declare the server's settings, metadata providers and libraries
+itself (its PlexServer and PlexLibrary resources, clustarr ADR-0032). Its
+manager puts the whole declaration to the manager's port, `PUT /api/v1/config`
+with a Plex token in `X-Plex-Token`, as it posts the library:
+
+- **A declaration replaces `plex.preferences`, `plex.metadataProviders` and
+  `plex.libraries` wholesale**, never key by key. The values apply again only
+  when clustarr releases the server (`"release": true`, sent when its
+  PlexServer is deleted). The manager logs at start which values keys a stored
+  declaration supersedes; delete them from the values once clustarr declares.
+- **It is kept on the config volume** (`cluster-plex/declaration.json` under
+  Plex's config directory), replaced whole, so every pod reads the same one and
+  it survives the lease holder's restart. A pod that does not hold the Lease
+  forwards the request to the one that does; the answer comes from it.
+- **Folders are clustarr's paths**, mapped by `plex.clustarr.pathMappings`. A
+  folder no mapping covers refuses the whole declaration (422); anything else
+  that would not apply -- a preference cluster-plex forces, a library declared
+  twice, a provider that is no URL -- refuses it whole too (400), and nothing
+  is changed.
+- **Applying is one provisioning pass, answered**: each provider registered or
+  refused (Plex refuses a provider for types it cannot take; only that
+  provider's libraries wait, the rest are applied), each library's section,
+  agent, folders and drift, and the sections no library declares (reported,
+  never deleted). The same declaration again answers from the last pass
+  without asking Plex. `?dryRun=true` answers the plan -- what a pass would
+  create, rename, move or set -- and changes nothing.
+- **Its preferences are every pod's.** Each pod re-reads the declaration every
+  10 seconds and sets on its own PMS (`PUT /:/prefs`) any declared preference
+  that differs; one a later declaration no longer names is returned to Plex's
+  default on every pod.
+
 ### Collections and hubs
 
 With `plex.clustarr.enabled` the lease holder also reconciles two of

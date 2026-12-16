@@ -241,8 +241,33 @@ type Provisioner struct {
 	// Drift is told, each run, whether each library is on another agent.
 	Drift func(library string, drifted bool)
 
-	mu   sync.Mutex
-	keys map[string]string
+	mu      sync.Mutex
+	keys    map[string]string
+	outcome Outcome
+}
+
+// Outcome is what the last run made of each provider and library: the
+// answer to a declaration (ADR-0032) is built from it.
+type Outcome struct {
+	// Refused are the providers Plex did not take, by URI, with its reason.
+	Refused map[string]error
+	// Failed are the libraries not applied, by name, with the reason.
+	Failed map[string]error
+	// Drifted are the libraries left on another agent.
+	Drifted map[string]bool
+}
+
+// Outcome is the last run's.
+func (p *Provisioner) Outcome() Outcome {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return Outcome{Refused: maps.Clone(p.outcome.Refused), Failed: maps.Clone(p.outcome.Failed), Drifted: maps.Clone(p.outcome.Drifted)}
+}
+
+func (p *Provisioner) fail(lib string, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.outcome.Failed[lib] = err
 }
 
 // Keys is each projected library's section key, as Plex numbers them,
@@ -291,6 +316,10 @@ func (p *Provisioner) Run(ctx context.Context) (Result, error) {
 	}
 	log := p.Logger
 	pending := false
+	p.mu.Lock()
+	p.outcome = Outcome{Refused: map[string]error{}, Failed: map[string]error{}, Drifted: map[string]bool{}}
+	p.mu.Unlock()
+	var errs []error
 
 	roots := map[string]Root{}  // identifier -> root
 	uris := map[string]string{} // identifier -> uri
@@ -314,12 +343,18 @@ func (p *Provisioner) Run(ctx context.Context) (Result, error) {
 		switch {
 		case i < 0:
 			if err := p.PMS.AddProvider(ctx, uri); err != nil && !errors.Is(err, plexapi.ErrConflict) {
-				return Errored, err
+				// Refused (PMS takes no provider of a type it does not
+				// support): the other providers and their libraries go on.
+				p.refuse(log, ident, uri, roots, err)
+				errs = append(errs, fmt.Errorf("metadata provider %q: %w", uri, err))
+				continue
 			}
 			log.Info("registered metadata provider", "identifier", ident, "uri", uri)
 		case providers[i].URI != uri:
 			if err := p.PMS.UpdateProvider(ctx, providers[i].ID, uri); err != nil {
-				return Errored, err
+				p.refuse(log, ident, uri, roots, err)
+				errs = append(errs, fmt.Errorf("metadata provider %q: %w", uri, err))
+				continue
 			}
 			log.Info("moved metadata provider", "identifier", ident, "uri", uri)
 		}
@@ -334,7 +369,6 @@ func (p *Provisioner) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Errored, err
 	}
-	var errs []error
 	var ensured []Library
 	conflicted := map[string]bool{}
 	for _, lib := range p.Config.Libraries {
@@ -342,35 +376,44 @@ func (p *Provisioner) Run(ctx context.Context) (Result, error) {
 			// A built-in agent's group is Plex's own, never created.
 			group, ok := groups[lib.Provider]
 			if !ok {
-				errs = append(errs, fmt.Errorf("library %q: Plex has no agent %q", lib.Name, lib.Provider))
+				err := fmt.Errorf("library %q: Plex has no agent %q", lib.Name, lib.Provider)
+				p.fail(lib.Name, err)
+				errs = append(errs, err)
 				continue
 			}
 			ok, err := p.ensureLibrary(ctx, log, lib, group, sections)
 			switch {
 			case err != nil:
+				p.fail(lib.Name, err)
 				errs = append(errs, err)
 			case ok:
 				ensured = append(ensured, lib)
 			default:
+				p.fail(lib.Name, errConflicted)
 				conflicted[lib.Name] = true
 			}
 			continue
 		}
 		if _, ok := roots[lib.Provider]; !ok {
 			if pending {
+				p.fail(lib.Name, errProviderPending)
 				continue // its root may be the one not answering yet
 			}
-			errs = append(errs, fmt.Errorf("library %q: no configured provider declares %q", lib.Name, lib.Provider))
+			err := fmt.Errorf("library %q: no configured provider declares %q", lib.Name, lib.Provider)
+			p.fail(lib.Name, err)
+			errs = append(errs, err)
 			continue
 		}
 		ok, err := p.ensureLibrary(ctx, log, lib, groups[lib.Provider], sections)
 		if err != nil {
+			p.fail(lib.Name, err)
 			errs = append(errs, err)
 			continue
 		}
 		if ok {
 			ensured = append(ensured, lib)
 		} else {
+			p.fail(lib.Name, errConflicted)
 			conflicted[lib.Name] = true
 		}
 	}
@@ -381,6 +424,7 @@ func (p *Provisioner) Run(ctx context.Context) (Result, error) {
 		}
 		for _, lib := range ensured {
 			if err := p.ensureSectionSettings(ctx, log, lib, sections); err != nil {
+				p.fail(lib.Name, err)
 				errs = append(errs, err)
 			}
 		}
@@ -439,13 +483,7 @@ func (p *Provisioner) ensureLibrary(ctx context.Context, log *slog.Logger, lib L
 	if language == "" {
 		language = "en-US"
 	}
-	i := slices.IndexFunc(sections, func(s plexapi.Section) bool { return s.Title == lib.Name })
-	var former []int
-	for j, s := range sections {
-		if s.Type == lib.Type && slices.Contains(lib.FormerNames, s.Title) {
-			former = append(former, j)
-		}
-	}
+	i, former := match(lib, sections)
 	switch {
 	case i >= 0 && len(former) > 0:
 		log.Warn("a library of the configured name exists beside one under a former name; neither is changed: rename or delete one in Plex",
@@ -562,13 +600,32 @@ func (p *Provisioner) ensureSectionSettings(ctx context.Context, log *slog.Logge
 	if err != nil {
 		return fmt.Errorf("library %q: read settings: %w", lib.Name, err)
 	}
-	wanted := maps.Clone(sectionDefaults)
 	for _, pref := range lib.Preferences {
 		if _, ok := have[pref.Name]; !ok {
 			log.Warn("library has no such setting", "library", lib.Name, "preference", pref.Name)
-			continue
 		}
-		wanted[pref.Name] = boolish(pref.Value)
+	}
+	set := p.wantedSettings(lib, have)
+	if len(set) == 0 {
+		return nil
+	}
+	if err := p.PMS.SetSectionPrefs(ctx, key, set); err != nil {
+		return fmt.Errorf("library %q: set settings: %w", lib.Name, err)
+	}
+	log.Info("set the library's settings", "library", lib.Name, "settings", set)
+	return nil
+}
+
+// wantedSettings are the section's settings not as wanted yet, given what
+// it has: sectionDefaults, then the library's own Preferences, then
+// analysisSettings, which nothing overrides. A setting the section does
+// not have is never sent.
+func (p *Provisioner) wantedSettings(lib Library, have map[string]string) map[string]string {
+	wanted := maps.Clone(sectionDefaults)
+	for _, pref := range lib.Preferences {
+		if _, ok := have[pref.Name]; ok {
+			wanted[pref.Name] = boolish(pref.Value)
+		}
 	}
 	if !lib.Native {
 		maps.Copy(wanted, analysisSettings)
@@ -579,14 +636,7 @@ func (p *Provisioner) ensureSectionSettings(ctx context.Context, log *slog.Logge
 			set[pref] = want
 		}
 	}
-	if len(set) == 0 {
-		return nil
-	}
-	if err := p.PMS.SetSectionPrefs(ctx, key, set); err != nil {
-		return fmt.Errorf("library %q: set settings: %w", lib.Name, err)
-	}
-	log.Info("set the library's settings", "library", lib.Name, "settings", set)
-	return nil
+	return set
 }
 
 // boolish reads PMS's "true" and "false" as the "1" and "0" it is sent.
@@ -601,9 +651,43 @@ func boolish(v string) string {
 }
 
 func (p *Provisioner) drift(lib string, drifted bool) {
+	p.mu.Lock()
+	if p.outcome.Drifted != nil {
+		p.outcome.Drifted[lib] = drifted
+	}
+	p.mu.Unlock()
 	if p.Drift != nil {
 		p.Drift(lib, drifted)
 	}
+}
+
+// refuse records a provider Plex did not take, and drops its root so no
+// library is made on its agent this run.
+func (p *Provisioner) refuse(log *slog.Logger, ident, uri string, roots map[string]Root, err error) {
+	log.Warn("Plex refused a metadata provider; its libraries wait", "identifier", ident, "uri", uri, "err", err)
+	delete(roots, ident)
+	p.mu.Lock()
+	p.outcome.Refused[uri] = err
+	p.mu.Unlock()
+}
+
+// The reasons a library is not applied beside Plex's own errors.
+var (
+	errConflicted      = errors.New("more than one section claims the library (its title and a former one): rename or delete one in Plex")
+	errProviderPending = errors.New("its metadata provider is not answering yet")
+)
+
+// match is the section titled as the library, or -1, and the sections of
+// its type under one of its former names.
+func match(lib Library, sections []plexapi.Section) (int, []int) {
+	i := slices.IndexFunc(sections, func(s plexapi.Section) bool { return s.Title == lib.Name })
+	var former []int
+	for j, s := range sections {
+		if s.Type == lib.Type && slices.Contains(lib.FormerNames, s.Title) {
+			former = append(former, j)
+		}
+	}
+	return i, former
 }
 
 func sameLocations(have []plexapi.Location, want []string) bool {

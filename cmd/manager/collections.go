@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mediactl/clusterplex/pkg/logging"
+	plexapi "github.com/mediactl/clusterplex/pkg/plex/api"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -53,7 +54,9 @@ func (m *Manager) collectionsLoop(ctx context.Context) {
 	// The hubs of each library -- their order, and where each is promoted
 	// -- are clustarr's PlexHubLayouts (the 2026-11-16 plex-hub-layout
 	// design): the status is this pod's to write, the spec never.
-	sections := plexcollections.SectionFinder(m.Config.Provision.SectionsTitled)
+	sections := plexcollections.SectionFinder(func(s []plexapi.Section, title string) []plexapi.Section {
+		return m.provision().SectionsTitled(s, title)
+	})
 	hubs := &plexcollections.HubController{
 		Dynamic: m.Dynamic, Discovery: m.K8sClient.Discovery(), Namespace: m.Config.Clustarr.Namespace,
 		Syncer: &plexcollections.HubSyncer{PMS: pms, Sections: sections},
@@ -71,8 +74,8 @@ func (m *Manager) collectionsLoop(ctx context.Context) {
 			// A member is asked of clustarr's provider, as a TMDB
 			// collection's items are: since the library store a Movie or
 			// Series is no Kubernetes object to read (talos, 2026-12-16).
-			Members: plexcollections.ProviderMembers{ProviderCatalog: plexcollections.ProviderCatalog{Providers: collectionProviders(m.Config.Provision)}},
-			Catalog: plexcollections.ProviderCatalog{Providers: collectionProviders(m.Config.Provision)},
+			Members: plexcollections.ProviderMembers{ProviderCatalog: plexcollections.ProviderCatalog{Providers: collectionProviders(m.provision())}},
+			Catalog: plexcollections.ProviderCatalog{Providers: collectionProviders(m.provision())},
 			Fetch:   plexcollections.NewImageFetcher(collectionArtBase(m.Config.Clustarr.UIURL)),
 			Now:     time.Now,
 			// A library is found by a title it had, too (plex.libraries'

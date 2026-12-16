@@ -25,6 +25,9 @@ type fakePMS struct {
 	writes    []string
 	created   []url.Values // each section creation's query
 	down      bool         // answer every call 502, as a Plex that is not up yet reads
+	// refuse are provider URIs PMS answers 400 for, as it refuses a
+	// provider of a type it does not support.
+	refuse map[string]bool
 }
 
 func (f *fakePMS) server(t *testing.T) *plexapi.Client {
@@ -55,6 +58,10 @@ func (f *fakePMS) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/media/providers/metadata":
 		write()
 		uri := q.Get("uri")
+		if f.refuse[uri] {
+			http.Error(w, "The provider supports unsupported metadata types", http.StatusBadRequest)
+			return
+		}
 		ident := identifierOf(uri)
 		for _, p := range f.providers {
 			if p.Identifier == ident {

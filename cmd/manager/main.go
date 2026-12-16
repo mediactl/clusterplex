@@ -118,6 +118,11 @@ type Manager struct {
 	stopLeader context.CancelFunc
 	// provisionEvery is the provisioner's resync period; zero is 10m.
 	provisionEvery time.Duration
+	// declared is the stored declaration from clustarr (declared.go).
+	declared declaredState
+	// leaderParent is the context the lease holder's work last started
+	// under, which a changed declaration restarts it under. Guarded by mu.
+	leaderParent context.Context
 	// tokenSyncEvery is how often the lease holder holds the Secret and
 	// Preferences.xml to one account; zero is defaultTokenSyncEvery.
 	tokenSyncEvery time.Duration
@@ -344,7 +349,7 @@ func run() int {
 			// Resolved here rather than at load because the address is the
 			// cluster's to assign: a LoadBalancer that had none when the
 			// manager started has one by the next start.
-			prefs := m.Config.EnforcedPreferences(m.externalURL(ctx))
+			prefs := m.enforcedPreferences(m.externalURL(ctx))
 			changed, err := plexprefs.Apply(cfg.PreferencesFile(), prefs)
 			if err != nil {
 				return err
@@ -444,6 +449,8 @@ func run() int {
 		m.cloud = newCloudGuides(m)
 	}
 	m.runPlex(ctx)
+	m.warnSuperseded()
+	go m.holdDeclaredPrefs(ctx)
 	go m.watchGuideLoads(ctx)
 	go m.copyGuideLoads(ctx)
 	if m.cloud != nil {

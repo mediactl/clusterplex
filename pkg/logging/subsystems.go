@@ -15,6 +15,8 @@ var Subsystems = []string{
 	"collections",
 	"collections.hubs",
 	"db",
+	"declared",
+	"library",
 	"livetv",
 	"livetv.grabs",
 	"livetv.guide",

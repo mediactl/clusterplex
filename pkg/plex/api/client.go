@@ -227,6 +227,64 @@ func (c *Client) SetSectionPrefs(ctx context.Context, key string, prefs map[stri
 	return c.do(ctx, http.MethodPut, "/library/sections/"+url.PathEscape(key)+"/prefs", q, nil)
 }
 
+// ServerPref is one of the server's settings: its value, and Plex's
+// default for it.
+type ServerPref struct {
+	Value   string
+	Default string
+}
+
+// ServerPrefs reads the server's settings (/:/prefs), by id. PMS answers
+// every value as a string, booleans as "true" or "false" or "1" and "0".
+func (c *Client) ServerPrefs(ctx context.Context) (map[string]ServerPref, error) {
+	var out struct {
+		MediaContainer struct {
+			Setting []struct {
+				ID      string `json:"id"`
+				Value   any    `json:"value"`
+				Default any    `json:"default"`
+			} `json:"Setting"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/:/prefs", nil, &out); err != nil {
+		return nil, err
+	}
+	prefs := make(map[string]ServerPref, len(out.MediaContainer.Setting))
+	for _, s := range out.MediaContainer.Setting {
+		prefs[s.ID] = ServerPref{Value: prefString(s.Value), Default: prefString(s.Default)}
+	}
+	return prefs, nil
+}
+
+// prefString is a setting's value as Plex takes it back: PMS answers a
+// boolean as JSON true or false and a number as a number.
+func prefString(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return ""
+	case bool:
+		if v {
+			return "1"
+		}
+		return "0"
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case string:
+		return v
+	}
+	return fmt.Sprint(v)
+}
+
+// SetServerPrefs writes server settings, leaving the others as they are.
+// Plex takes them at once; no restart.
+func (c *Client) SetServerPrefs(ctx context.Context, prefs map[string]string) error {
+	q := url.Values{}
+	for name, value := range prefs {
+		q.Set(name, value)
+	}
+	return c.do(ctx, http.MethodPut, "/:/prefs", q, nil)
+}
+
 // PlayerProduct is the product of the player whose playback is transcode
 // session id (e.g. "Plex Web"), from /status/sessions; "" when no playback
 // names that session.
