@@ -379,6 +379,16 @@ func (j *Job) videoOut(o output) error {
 				return err
 			}
 			v.PixFmt = pf
+		case "yadif", "bwdif":
+			// An interlaced channel (talos, 2026-12-16: channel 1009 on plex-1
+			// was refused "video filter yadif"): the pool deinterlaces as the
+			// pipeline does for a source whose field order says so, with its
+			// own bwdif or vpp_qsv, so only the ask is kept; its options are
+			// FFmpeg's own and none changes that.
+			if err := deinterlaceArgs(f); err != nil {
+				return err
+			}
+			v.Deinterlace = true
 		default:
 			return refuse("video filter %q", f.name)
 		}
@@ -564,6 +574,40 @@ func unescape(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// deinterlaceOption is one of yadif's and bwdif's options and the values
+// it takes, by name or number.
+type deinterlaceOption struct {
+	name   string
+	values []string
+}
+
+// deinterlaceValues are those options in the order FFmpeg reads positional
+// ones.
+var deinterlaceValues = []deinterlaceOption{
+	{"mode", []string{"0", "1", "2", "3", "send_frame", "send_field", "send_frame_nospatial", "send_field_nospatial"}},
+	{"parity", []string{"-1", "0", "1", "auto", "tff", "bff"}},
+	{"deint", []string{"0", "1", "all", "interlaced"}},
+}
+
+// deinterlaceArgs refuses a yadif or bwdif option or value FFmpeg's own
+// filter would not take: the job is still Plex's, read, never guessed.
+func deinterlaceArgs(f filter) error {
+	for i, a := range f.args {
+		k := a.k
+		if k == "" {
+			if i >= len(deinterlaceValues) {
+				return refuse("%s argument %q", f.name, a.v)
+			}
+			k = deinterlaceValues[i].name
+		}
+		j := slices.IndexFunc(deinterlaceValues, func(o deinterlaceOption) bool { return o.name == k })
+		if j < 0 || !slices.Contains(deinterlaceValues[j].values, a.v) {
+			return refuse("%s %s=%q", f.name, k, a.v)
+		}
+	}
+	return nil
 }
 
 // pixFmt is the format the encoder is given from Plex's allowed list: nv12,

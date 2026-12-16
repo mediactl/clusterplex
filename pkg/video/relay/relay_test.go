@@ -1261,3 +1261,20 @@ func TestAnOverlappingRestartKeepsTheNewPlacement(t *testing.T) {
 	_, ok := h.relay.Placements.Get(session)
 	assert.False(t, ok, "removed when its own run ends")
 }
+
+func TestAShapeRefusalLogsPlexsFilters(t *testing.T) {
+	// talos, 2026-12-16: "video filter yadif" was logged with no argv, so
+	// the chain Plex wrote could not be read back.
+	h := setup(t, map[string]*worker{"video-0": {run: script(done("", ""))}})
+	for i, a := range h.req.Args {
+		if a == "-filter_complex" {
+			h.req.Args[i+1] = strings.Replace(h.req.Args[i+1], "[0:0]scale", "[0:0]drawtext=text=x,scale", 1)
+		}
+	}
+	var logs bytes.Buffer
+	h.relay.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	s := &sink{}
+	require.Error(t, h.relay.Execute(t.Context(), h.req, s))
+	assert.Contains(t, s.stderr(), "video: shape: ")
+	assert.Contains(t, logs.String(), `"filter_complex":"[0:0]drawtext=text=x,scale=w=720:h=404`)
+}

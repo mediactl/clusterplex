@@ -110,6 +110,10 @@ func (r *Relay) now() time.Time {
 type refusal struct {
 	reason video.Reason
 	err    error
+	// filters is a shape refusal's -filter_complex, logged so a filter the
+	// parser does not know arrives with the chain Plex wrote (talos,
+	// 2026-12-16: "video filter yadif" came with no argv to read).
+	filters string
 }
 
 func (e *refusal) Error() string { return string(e.reason) + ": " + e.err.Error() }
@@ -134,7 +138,11 @@ func (r *Relay) finish(sink remoteexec.Sink, job video.Job, err error) error {
 		// Plex ended the job, as it ends every session: no warning.
 		r.Logger.Info("video conversion ended by Plex", "reason", rf.reason, "session", job.Session)
 	} else {
-		r.Logger.Warn("video conversion refused", "reason", rf.reason, "session", job.Session, "err", rf.err)
+		attrs := []any{"reason", rf.reason, "session", job.Session, "err", rf.err}
+		if rf.filters != "" {
+			attrs = append(attrs, "filter_complex", rf.filters)
+		}
+		r.Logger.Warn("video conversion refused", attrs...)
 	}
 	return remoteexec.Finish(sink, "video", rf)
 }
@@ -147,7 +155,11 @@ func (r *Relay) Execute(ctx context.Context, req *pb.ExecRequest, sink remoteexe
 	began := r.now()
 	job, err := video.Parse(req.GetArgs(), req.GetEnv())
 	if err != nil {
-		return r.finish(sink, job, refuse(video.ReasonShape, err))
+		rf := &refusal{reason: video.ReasonShape, err: err}
+		if i := slices.Index(req.GetArgs(), "-filter_complex"); i >= 0 && i+1 < len(req.GetArgs()) {
+			rf.filters = req.GetArgs()[i+1]
+		}
+		return r.finish(sink, job, rf)
 	}
 	return r.finish(sink, job, r.run(ctx, req.GetCwd(), job, began))
 }

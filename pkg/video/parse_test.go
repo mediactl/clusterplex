@@ -436,3 +436,57 @@ func TestACaptionOrSubtitleCopyOutsideItsShapeIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// withFilters is the livetv-hls-dvbsub job (a 1080p channel) with its
+// -filter_complex edited by fn.
+func withFilters(t *testing.T, fn func(string) string) ([]string, map[string]string) {
+	t.Helper()
+	c := fixture(t, "livetv-hls-dvbsub")
+	args := slices.Clone(c.Args)
+	i := slices.Index(args, "-filter_complex")
+	require.GreaterOrEqual(t, i, 0)
+	args[i+1] = fn(args[i+1])
+	return args, c.Env
+}
+
+func TestADeinterlaceFilterAsksTheJobToDeinterlace(t *testing.T) {
+	// talos, 2026-12-16: an interlaced channel's tune on plex-1 was refused
+	// "video filter yadif" and the Apple TV never played it.
+	args, env := withFilters(t, func(s string) string { return s })
+	j, err := video.Parse(args, env)
+	require.NoError(t, err)
+	require.False(t, j.Video.Deinterlace, "a progressive channel's job asks none")
+
+	for name, edit := range map[string]string{
+		"its own chain":         "[0:0]yadif[y];[y]scale",
+		"ahead of the scale":    "[0:0]yadif=deint=interlaced,scale",
+		"named options":         "[0:0]yadif=mode=send_frame:parity=auto:deint=all,scale",
+		"positional options":    "[0:0]yadif=1:-1:1,scale",
+		"bwdif":                 "[0:0]bwdif=mode=send_field,scale",
+		"FFmpeg's numeric mode": "[0:0]yadif=mode=0,scale",
+	} {
+		t.Run(name, func(t *testing.T) {
+			args, env := withFilters(t, func(s string) string { return strings.Replace(s, "[0:0]scale", edit, 1) })
+			j, err := video.Parse(args, env)
+			require.NoError(t, err)
+			require.True(t, j.Video.Deinterlace)
+			require.Equal(t, 1920, j.Video.Width)
+			require.True(t, video.JobFromProto(j.Proto()).Video.Deinterlace, "the ask crosses the wire")
+		})
+	}
+}
+
+func TestADeinterlaceOptionFFmpegWouldNotTakeIsRefused(t *testing.T) {
+	for name, edit := range map[string]string{
+		"an unknown option":       "[0:0]yadif=frames=2,scale",
+		"an unknown value":        "[0:0]yadif=deint=sometimes,scale",
+		"a fourth positional one": "[0:0]yadif=0:-1:0:1,scale",
+	} {
+		t.Run(name, func(t *testing.T) {
+			args, env := withFilters(t, func(s string) string { return strings.Replace(s, "[0:0]scale", edit, 1) })
+			_, err := video.Parse(args, env)
+			require.ErrorIs(t, err, video.ErrShape)
+			require.Contains(t, err.Error(), "yadif")
+		})
+	}
+}
