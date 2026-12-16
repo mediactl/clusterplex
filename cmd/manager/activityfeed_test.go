@@ -94,13 +94,13 @@ func TestTheActivityFeedAnswersAPage(t *testing.T) {
 	conn, err = pgx.ConnectConfig(ctx, cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	for i, account := range []int64{1, 1, 916759639} {
+	for i, account := range []int64{1, 1, 20020003} {
 		_, err = conn.Exec(ctx, `INSERT INTO metadata_item_views (account_id, guid, metadata_type, viewed_at, view_type)
 			VALUES ($1, $2, 1, $3, 0)`, account, "plex://movie/aa"+strconv.Itoa(i), 1790000100+i)
 		require.NoError(t, err)
 	}
 	_, err = conn.Exec(ctx, `INSERT INTO metadata_item_settings (account_id, guid, rating, last_rated_at, view_count, changed_at)
-		VALUES (916759639, 'plex://movie/aa2', 9, 1790000900, 1, 7)`)
+		VALUES (20020003, 'plex://movie/aa2', 9, 1790000900, 1, 7)`)
 	require.NoError(t, err)
 
 	pool, err := plexdb.Open(ctx, plexdb.Config{
@@ -135,9 +135,9 @@ func TestTheActivityFeedAnswersAPage(t *testing.T) {
 	assert.False(t, rest.More)
 	assert.Equal(t, all.Cursor, rest.Cursor)
 
-	theirs := read("?account=916759639")
+	theirs := read("?account=20020003")
 	require.Len(t, theirs.Views, 1)
-	assert.Equal(t, int64(916759639), theirs.Views[0].Account)
+	assert.Equal(t, int64(20020003), theirs.Views[0].Account)
 	assert.JSONEq(t, `[]`, string(mustJSON(t, read("?after="+all.Cursor).Views)), "an empty page is an empty list, never null")
 }
 
