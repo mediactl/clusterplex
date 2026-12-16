@@ -23,6 +23,16 @@ import (
 // without audio, through the wire as a worker gets it.
 func shapeJob(t *testing.T, shape, input string) video.Job {
 	t.Helper()
+	j := capturedJob(t, shape)
+	j.Inputs[0].Path = input
+	j.Audio = nil
+	return j
+}
+
+// capturedJob is the captured conversion shape as the worker receives it:
+// parsed and across the wire.
+func capturedJob(t *testing.T, shape string) video.Job {
+	t.Helper()
 	f, err := os.Open("../testdata/plex-video-jobs.jsonl")
 	require.NoError(t, err)
 	defer func() { _ = f.Close() }()
@@ -40,8 +50,6 @@ func shapeJob(t *testing.T, shape, input string) video.Job {
 		}
 		j, err := video.Parse(c.Args, c.Env)
 		require.NoError(t, err)
-		j.Inputs[0].Path = input
-		j.Audio = nil
 		return video.JobFromProto(j.Proto())
 	}
 	t.Fatalf("no %s fixture", shape)

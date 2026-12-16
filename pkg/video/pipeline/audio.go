@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/obinnaokechukwu/ffgo"
@@ -12,7 +13,8 @@ import (
 )
 
 // audioPath is the mapped audio: copied, or decoded, resampled to Plex's
-// layout and rate (its aresample) and encoded to AAC at Plex's bit rate.
+// layout and rate (its aresample) and encoded to AAC at Plex's bit rate, or
+// to MP3 at its bit rate or LAME quality.
 type audioPath struct {
 	job     video.Job
 	in      *input
@@ -24,7 +26,8 @@ type audioPath struct {
 	norm    *ffgo.FilterGraph // Boost Voices: speechnorm after the resample
 	rate    int
 	layout  string
-	shift   int64 // -start_at_zero's shift in the decoder's time base
+	format  ffgo.SampleFormat // the encoder's: the resample's, or speechnorm's out
+	shift   int64             // -start_at_zero's shift in the decoder's time base
 }
 
 func newAudioPath(job video.Job, in *input, c segmenter) (*audioPath, error) {
@@ -52,15 +55,38 @@ func newAudioPath(job video.Job, in *input, c segmenter) (*audioPath, error) {
 	}
 	ap.sd = sd
 	ap.shift = int64(in.shift.Seconds() * float64(sd.TimeBase().Den) / float64(sd.TimeBase().Num))
-	if ap.enc, err = ffgo.NewAudioEncoder(ffgo.AudioEncoderConfig2{
-		EncoderName: "aac", SampleRate: ap.rate, Layout: ap.layout, BitRate: a.BitRate, InputTimeBase: sd.TimeBase(),
-		GlobalHeader: c.globalHeader(),
-	}); err != nil {
+	cfg := encoderFor(a)
+	cfg.SampleRate, cfg.Layout, cfg.InputTimeBase, cfg.GlobalHeader = ap.rate, ap.layout, sd.TimeBase(), c.globalHeader()
+	ap.format = ffgo.SampleFormatFLTP
+	if cfg.EncoderName == "libmp3lame" {
+		ap.format = ffgo.SampleFormatS32P
+	}
+	if ap.enc, err = ffgo.NewAudioEncoder(cfg); err != nil {
 		_ = sd.Close()
-		return nil, fmt.Errorf("aac: %w", err)
+		return nil, fmt.Errorf("%s: %w", cfg.EncoderName, err)
 	}
 	c.openAudio(ap.enc)
 	return ap, nil
+}
+
+// ffQP2Lambda is FFmpeg's FF_QP2LAMBDA: -q n sets global_quality n*118.
+const ffQP2Lambda = 118
+
+// encoderFor is the encoder a converted stream asks: AAC at its bit rate,
+// or LAME at its bit rate or, as ffmpeg -q gives it, its VBR quality. ffgo
+// opens no encoder without a bit rate, and LAME reads none in VBR, so a VBR
+// job carries LAME's ceiling. ffgo feeds an encoder its codec's first sample
+// format: planar float for AAC, planar 32-bit for LAME (newAudioPath).
+func encoderFor(a *video.AudioOut) ffgo.AudioEncoderConfig2 {
+	if a.Codec != "mp3" {
+		return ffgo.AudioEncoderConfig2{EncoderName: "aac", BitRate: a.BitRate}
+	}
+	cfg := ffgo.AudioEncoderConfig2{EncoderName: "libmp3lame", BitRate: a.BitRate}
+	if a.VBR {
+		cfg.BitRate = 320_000
+		cfg.Options = map[string]string{"flags": "+qscale", "global_quality": strconv.Itoa(a.Quality * ffQP2Lambda)}
+	}
+	return cfg
 }
 
 func (a *audioPath) close() {
@@ -115,7 +141,7 @@ func (a *audioPath) frame(f ffgo.Frame) error {
 	if a.res == nil {
 		if a.res, err = ffgo.NewResampler(
 			ffgo.AudioFormat{SampleRate: a.in.audio.SampleRate, Layout: f.ChannelLayout(), SampleFormat: ffgo.SampleFormat(f.Format())},
-			ffgo.AudioFormat{SampleRate: a.rate, Layout: a.layout, SampleFormat: ffgo.SampleFormatFLTP}); err != nil {
+			ffgo.AudioFormat{SampleRate: a.rate, Layout: a.layout, SampleFormat: a.resampleFormat()}); err != nil {
 			return fmt.Errorf("resampler: %w", err)
 		}
 	}
@@ -131,6 +157,15 @@ func (a *audioPath) frame(f ffgo.Frame) error {
 	return a.encode(r)
 }
 
+// resampleFormat is what the resample makes: planar float for speechnorm,
+// which takes no other, else the encoder's own.
+func (a *audioPath) resampleFormat() ffgo.SampleFormat {
+	if a.job.Audio.SpeechNorm != "" {
+		return ffgo.SampleFormatFLTP
+	}
+	return a.format
+}
+
 // encode gives a resampled frame to the encoder, through Plex's speechnorm
 // when the job asks it.
 func (a *audioPath) encode(r ffgo.Frame) error {
@@ -138,9 +173,13 @@ func (a *audioPath) encode(r ffgo.Frame) error {
 		return a.enc.Encode(r, a.c.audio)
 	}
 	if a.norm == nil {
+		filters := a.job.Audio.SpeechNorm
+		if a.format != ffgo.SampleFormatFLTP {
+			filters += ",aformat=sample_fmts=s32p"
+		}
 		g, err := ffgo.NewFilterGraph(ffgo.FilterGraphConfig{
 			SampleRate: a.rate, Layout: a.layout, SampleFmt: ffgo.SampleFormatFLTP,
-			TimeBase: a.sd.TimeBase(), Filters: a.job.Audio.SpeechNorm,
+			TimeBase: a.sd.TimeBase(), Filters: filters,
 		})
 		if err != nil {
 			return fmt.Errorf("speechnorm: %w", err)

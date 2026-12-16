@@ -66,7 +66,7 @@ func TestTheLibraryHLSJobParses(t *testing.T) {
 		MaxRate: 1_818_000, BufSize: 3_636_000, FrameRate: video.Rational{Num: 24000, Den: 1001},
 		KeyframeEvery: 8 * time.Second,
 	}, j.Video)
-	require.Equal(t, &video.AudioOut{Stream: 2, Channels: 2, SampleRate: 96000, BitRate: 232_000, Language: "eng"}, j.Audio)
+	require.Equal(t, &video.AudioOut{Stream: 2, Channels: 2, SampleRate: 96000, Codec: "aac", BitRate: 232_000, Language: "eng"}, j.Audio)
 	require.Nil(t, j.Burn)
 	require.Equal(t, video.Segmenting{
 		Duration: 8 * time.Second, Pattern: "media-%05d.ts", ListSize: 5,
@@ -245,7 +245,7 @@ func TestTheDashEncodeJobParses(t *testing.T) {
 	require.Empty(t, j.SegmentListURL)
 	require.Equal(t, 720, j.Video.Width)
 	require.Equal(t, 404, j.Video.Height)
-	require.Equal(t, &video.AudioOut{Stream: 1, Channels: 2, SampleRate: 96000, BitRate: 232_000, Language: "eng"}, j.Audio)
+	require.Equal(t, &video.AudioOut{Stream: 1, Channels: 2, SampleRate: 96000, Codec: "aac", BitRate: 232_000, Language: "eng"}, j.Audio)
 }
 
 func TestTheImageBurnInJobParses(t *testing.T) {
@@ -558,4 +558,41 @@ func TestSpeechnormOnCopiedAudioIsRefused(t *testing.T) {
 	args = append(args, "-map", "[9]", "-codec:9", "copy")
 	_, err := video.Parse(args, c.Env)
 	require.ErrorIs(t, err, video.ErrShape)
+}
+
+func TestBoostVoicesOnLiveTVAsksForMP3(t *testing.T) {
+	// talos, 2026-12-16, captured from PMS's exec: an Apple TV with Boost
+	// Voices on channel 1009 (interlaced) asked "-codec:1 libmp3lame -q:1
+	// 0" for its speechnorm chain; the pool refused "-q:1".
+	c := fixture(t, "livetv-hls-boost-voices")
+	j, err := video.Parse(c.Args, c.Env)
+	require.NoError(t, err)
+	require.Equal(t, &video.AudioOut{
+		Stream: 1, Channels: 2, SampleRate: 48000, Codec: "mp3", VBR: true, Quality: 0,
+		Language: "eng", SpeechNorm: "speechnorm",
+	}, j.Audio)
+	require.True(t, j.Video.Deinterlace)
+	require.Equal(t, j.Audio, video.JobFromProto(j.Proto()).Audio, "the ask crosses the wire")
+}
+
+func TestAnAudioOutputThePoolCannotEncodeIsRefused(t *testing.T) {
+	for name, c := range map[string]struct{ from, to, want string }{
+		"-q for AAC":               {"-codec:1\x00libmp3lame", "-codec:1\x00aac", "-q \"0\" for aac"},
+		"a quality past LAME's":    {"-q:1\x000", "-q:1\x0010", "-q \"10\""},
+		"a fractional quality":     {"-q:1\x000", "-q:1\x002.5", "-q \"2.5\""},
+		"a bit rate and a quality": {"-q:1\x000", "-q:1\x000\x00-b:1\x00128k", "both a bit rate and a quality"},
+		"MP3 with neither":         {"-q:1\x000", "", "no bit rate"},
+		"another encoder":          {"-codec:1\x00libmp3lame", "-codec:1\x00ac3", "codec \"ac3\""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := fixture(t, "livetv-hls-boost-voices")
+			joined := strings.Join(f.Args, "\x00")
+			require.Contains(t, joined, c.from)
+			args := strings.Split(strings.Replace(joined, c.from, c.to, 1), "\x00")
+			args = slices.DeleteFunc(args, func(a string) bool { return a == "" })
+			_, err := video.Parse(args, f.Env)
+			require.ErrorIs(t, err, video.ErrShape)
+			require.Contains(t, err.Error(), c.want)
+		})
+	}
 }

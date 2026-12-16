@@ -156,9 +156,15 @@ func (r *Relay) Execute(ctx context.Context, req *pb.ExecRequest, sink remoteexe
 	job, err := video.Parse(req.GetArgs(), req.GetEnv())
 	if err != nil {
 		rf := &refusal{reason: video.ReasonShape, err: err}
-		if i := slices.Index(req.GetArgs(), "-filter_complex"); i >= 0 && i+1 < len(req.GetArgs()) {
-			rf.filters = req.GetArgs()[i+1]
+		// Every chain: Plex writes the audio's in a -filter_complex of its
+		// own after the video's.
+		var chains []string
+		for i, a := range req.GetArgs() {
+			if a == "-filter_complex" && i+1 < len(req.GetArgs()) {
+				chains = append(chains, req.GetArgs()[i+1])
+			}
 		}
+		rf.filters = strings.Join(chains, ";")
 		return r.finish(sink, job, rf)
 	}
 	return r.finish(sink, job, r.run(ctx, req.GetCwd(), job, began))

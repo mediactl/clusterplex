@@ -88,14 +88,21 @@ type VideoOut struct {
 	Language string
 }
 
-// AudioOut is the audio stream: converted to AAC, or copied.
+// AudioOut is the audio stream: converted to AAC or MP3, or copied.
 type AudioOut struct {
 	Stream     int
 	Copy       bool
 	Channels   int
 	SampleRate int
-	BitRate    int64
-	Language   string
+	// Codec is what a converted stream is encoded to: AAC ("aac", or empty
+	// from a relay that names none) or MP3 ("mp3", Plex's libmp3lame).
+	Codec   string
+	BitRate int64
+	// VBR is MP3 at LAME's variable quality Quality (Plex's -q, 0 the best
+	// to 9) where BitRate is unset.
+	VBR      bool
+	Quality  int
+	Language string
 	// SpeechNorm is Plex's "Boost Voices": the speechnorm filter, as the
 	// graph is given it ("speechnorm" or "speechnorm=e=6.25"), applied after
 	// the resample. Empty: none.

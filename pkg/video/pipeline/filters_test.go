@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -188,4 +189,45 @@ func TestBoostVoicesRaisesAQuietVoice(t *testing.T) {
 	loud := meanDB(t, convert(t, boosted, cpu))
 	t.Logf("plain %.1f dB, boosted %.1f dB", quiet, loud)
 	assert.Greater(t, loud, quiet+10, "the boosted voice reads %.1f dB, the plain one %.1f dB", loud, quiet)
+}
+
+func TestBoostVoicesOnLiveTVEncodesMP3(t *testing.T) {
+	// talos, 2026-12-16: an Apple TV with Boost Voices on, tuned to an
+	// interlaced channel, asked "[0:1] speechnorm,aresample=...[3]" encoded
+	// "-codec:1 libmp3lame -q:1 0" (livetv-hls-boost-voices, captured from
+	// PMS's own exec); the pool refused -q:1. The captured job converts:
+	// the picture deinterlaced to H.264, the voice raised and in MP3.
+	need(t)
+	in := makeClip(t, filepath.Join(t.TempDir(), "channel.ts"),
+		"-f", "lavfi", "-i", "testsrc2=size=720x480:rate=30000/1001",
+		"-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000,volume=0.02,tremolo=f=2:d=0.8,aformat=channel_layouts=stereo",
+		"-t", "6", "-c:v", "libx264", "-preset", "ultrafast", "-flags", "+ildct+ilme", "-x264-params", "interlaced=1:tff=1",
+		"-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-f", "mpegts")
+
+	boosted := capturedJob(t, "livetv-hls-boost-voices")
+	require.Equal(t, &video.AudioOut{
+		Stream: 1, Channels: 2, SampleRate: 48000, Codec: "mp3", VBR: true, Quality: 0,
+		Language: "eng", SpeechNorm: "speechnorm",
+	}, boosted.Audio, "the job as Plex asked it")
+	require.True(t, boosted.Video.Deinterlace, "Plex's yadif")
+	boosted.Inputs[0] = video.Input{Path: in}
+	boosted.Video.Width, boosted.Video.Height, boosted.Video.FrameRate = 640, 360, video.Rational{Num: 30000, Den: 1001}
+	plain := boosted
+	a := *boosted.Audio
+	a.SpeechNorm = ""
+	plain.Audio = &a
+
+	loudOut := convert(t, boosted, cpu)
+	quietOut := convert(t, plain, cpu)
+	for _, out := range []string{loudOut, quietOut} {
+		streams, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels",
+			"-of", "csv=p=0", out).Output()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"h264", "mp3,48000,2"}, strings.Fields(string(streams)))
+	}
+	loud, quiet := meanDB(t, loudOut), meanDB(t, quietOut)
+	t.Logf("plain %.1f dB, boosted %.1f dB", quiet, loud)
+	// Plex's bare speechnorm expands a quiet voice at most twofold (its
+	// default expansion 2): 6 dB.
+	assert.Greater(t, loud, quiet+5, "the boosted voice reads %.1f dB, the plain one %.1f dB", loud, quiet)
 }

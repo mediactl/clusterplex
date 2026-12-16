@@ -73,6 +73,11 @@ message AudioOut {
   string language = 6;
   // Plex's Boost Voices: the speechnorm filter as the graph is given it; empty: none.
   string speech_norm = 7;
+  // "aac" (or empty) or "mp3".
+  string codec = 8;
+  // MP3 at LAME's variable quality (0 the best to 9) in place of a bit rate.
+  bool vbr = 9;
+  int32 quality = 10;
 }
 
 message BurnIn {

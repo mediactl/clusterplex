@@ -24,7 +24,7 @@ var valueOptions = map[string]bool{
 	"-ss": true, "-i": true, "-fps_mode": true, "-loglevel": true, "-loglevel_plex": true,
 	"-progressurl": true, "-filter_complex": true, "-map": true, "-live_start_index": true, "-copypriorss": true,
 	"-crf": true, "-maxrate": true, "-bufsize": true, "-r": true, "-preset": true, "-x264opts": true,
-	"-force_key_frames": true, "-metadata": true, "-b": true,
+	"-force_key_frames": true, "-metadata": true, "-b": true, "-q": true,
 	"-segment_format": true, "-f": true, "-individual_header_trailer": true,
 	"-segment_time": true, "-segment_start_number": true, "-segment_time_delta": true,
 	"-segment_list": true, "-segment_list_type": true, "-segment_list_size": true,
@@ -46,6 +46,7 @@ var flagOptions = map[string]bool{
 var perOutput = map[string]bool{
 	"-codec": true, "-crf": true, "-maxrate": true, "-bufsize": true, "-r": true,
 	"-preset": true, "-x264opts": true, "-force_key_frames": true, "-b": true, "-copypriorss": true,
+	"-q": true,
 }
 
 // fixed are options whose one captured value Plex's segmenting relies on:
@@ -303,7 +304,7 @@ func (j *Job) outputs(maps []string, chains []chain, perOut map[int]map[string]s
 			if err := j.videoOut(o); err != nil {
 				return err
 			}
-		case (codec == "aac" || codec == "copy") && j.Audio == nil:
+		case (audioCodecs[codec] != "" || codec == "copy") && j.Audio == nil:
 			a, err := audioOut(o)
 			if err != nil {
 				return err
@@ -321,7 +322,7 @@ func (j *Job) outputs(maps []string, chains []chain, perOut map[int]map[string]s
 				return err
 			}
 			j.Subtitle = &s
-		case codec == "aac":
+		case audioCodecs[codec] != "":
 			return refuse("a second audio output")
 		default:
 			return refuse("codec %q for output %d", codec, i)
@@ -689,8 +690,21 @@ func speechnormFilter(f filter) (string, error) {
 	return "speechnorm=" + strings.Join(out, ":"), nil
 }
 
+// audioCodecs are the encoders Plex names for a converted audio stream and
+// what the job calls them: AAC, and MP3, which it asks of LAME when Boost
+// Voices is on for a Live TV channel (talos, 2026-12-16: "-codec:1
+// libmp3lame -q:1 0").
+var audioCodecs = map[string]string{"aac": "aac", "libmp3lame": "mp3"}
+
 func audioOut(o output) (AudioOut, error) {
 	a := AudioOut{Stream: o.src, Copy: o.opts["-codec"] == "copy", Language: o.opts["language"]}
+	if !a.Copy {
+		c, ok := audioCodecs[o.opts["-codec"]]
+		if !ok {
+			return a, refuse("audio codec %q", o.opts["-codec"])
+		}
+		a.Codec = c
+	}
 	for _, f := range o.filters {
 		if a.Copy || (f.name != "aresample" && f.name != "speechnorm") {
 			return a, refuse("audio filter %q", f.name)
@@ -740,12 +754,23 @@ func audioOut(o output) (AudioOut, error) {
 				return a, refuse("-b %q", val)
 			}
 			a.BitRate = n
+		case "-q":
+			// LAME's VBR quality, as FFmpeg's -q gives it: 0 the best to 9.
+			n, err := strconv.Atoi(val)
+			if a.Codec != "mp3" || err != nil || n < 0 || n > 9 {
+				return a, refuse("-q %q for %s", val, o.opts["-codec"])
+			}
+			a.VBR, a.Quality = true, n
 		default:
 			return a, refuse("audio option %s", k)
 		}
 	}
-	if !a.Copy && a.BitRate == 0 {
-		return a, refuse("an AAC output with no bit rate")
+	switch {
+	case a.Copy:
+	case a.VBR && a.BitRate != 0:
+		return a, refuse("an MP3 output with both a bit rate and a quality")
+	case !a.VBR && a.BitRate == 0:
+		return a, refuse("an %s output with no bit rate", o.opts["-codec"])
 	}
 	return a, nil
 }

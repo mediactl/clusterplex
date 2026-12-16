@@ -1278,3 +1278,15 @@ func TestAShapeRefusalLogsPlexsFilters(t *testing.T) {
 	assert.Contains(t, s.stderr(), "video: shape: ")
 	assert.Contains(t, logs.String(), `"filter_complex":"[0:0]drawtext=text=x,scale=w=720:h=404`)
 }
+
+func TestAShapeRefusalLogsEveryFilterChain(t *testing.T) {
+	// talos, 2026-12-16: Boost Voices on a Live TV channel was refused
+	// "-q:1" and the log showed the video's chain alone; the audio's
+	// speechnorm was in a second -filter_complex.
+	h := setup(t, map[string]*worker{"video-0": {run: script(done("", ""))}})
+	h.req.Args = append([]string{"-filter_complex", "[0:1] speechnorm[9]", "-q:9", "0"}, h.req.Args...)
+	var logs bytes.Buffer
+	h.relay.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	require.Error(t, h.relay.Execute(t.Context(), h.req, &sink{}))
+	assert.Contains(t, logs.String(), `"filter_complex":"[0:1] speechnorm[9];[0:0]`)
+}
