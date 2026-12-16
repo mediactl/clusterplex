@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,11 @@ type videoPath struct {
 	// interlaced one deinterlaced.
 	toneMap, deinterlace bool
 	transfer             string // the source's, for zscale
+	// srcColour is the source's colour as its stream and first frame state
+	// it, which an SDR output keeps (talos, 2026-12-16: Live TV left the
+	// pool untagged where the channel said BT.709 TV range, and the Apple
+	// TV's guide preview played the audio over no picture).
+	srcColour ffgo.ColorSpec
 	// colourKnown is set once a frame's own colour has settled toneMap: a
 	// container may name only the matrix, the transfer living in the
 	// bitstream alone.
@@ -62,6 +68,7 @@ func newVideoPath(job video.Job, in *input, o Options, devs *devices, c segmente
 		forced: video.FirstForced(job.Start, job.Video.KeyframeEvery),
 	}
 	v.colour(vs.Color.Transfer)
+	v.srcColour = vs.Color
 	// Until a frame says, a 10-bit BT.2020 source of no stated transfer
 	// may be HDR: it is decoded where its tone map can run.
 	mayBeHDR := v.toneMap || mayBeHDR(vs, bits)
@@ -175,9 +182,11 @@ func (v *videoPath) frame(f ffgo.Frame) error {
 	if !v.colourKnown {
 		// The first frame, before any filter or encoder is built.
 		v.colourKnown = true
-		if trc := f.ColorSpec().Transfer; trc != ffgo.ColorTransferUnspecified && trc != 0 {
+		fc := f.ColorSpec()
+		if trc := fc.Transfer; trc != ffgo.ColorTransferUnspecified && trc != 0 {
 			v.colour(trc)
 		}
+		v.srcColour = mergeColour(v.srcColour, fc)
 	}
 	if v.burn != nil && v.burn.cc != nil {
 		// Captions are read in display order, as decoded frames come.
@@ -403,6 +412,10 @@ func (v *videoPath) openEncoder() error {
 		cfg.CodecOptions["color_primaries"] = "bt709"
 		cfg.CodecOptions["color_trc"] = "bt709"
 		cfg.CodecOptions["colorspace"] = "bt709"
+	} else {
+		// An SDR output says what its source said, as Plex's own
+		// transcoder does; what the source leaves unstated stays so.
+		maps.Copy(cfg.CodecOptions, colourOptions(v.srcColour))
 	}
 	enc, err := ffgo.NewVideoStreamEncoder(cfg)
 	if err != nil {
@@ -468,4 +481,45 @@ func decode(sd *ffgo.StreamDecoder, p *ffgo.Packet, each func(ffgo.Frame) error,
 			return nil
 		}
 	}
+}
+
+// mergeColour is a stream's colour with what a frame states in place of
+// what the stream left unstated.
+func mergeColour(stream, frame ffgo.ColorSpec) ffgo.ColorSpec {
+	if stream.Range == ffgo.ColorRangeUnspecified {
+		stream.Range = frame.Range
+	}
+	if !stated(int32(stream.Space)) {
+		stream.Space = frame.Space
+	}
+	if !stated(int32(stream.Primaries)) {
+		stream.Primaries = frame.Primaries
+	}
+	if !stated(int32(stream.Transfer)) {
+		stream.Transfer = frame.Transfer
+	}
+	return stream
+}
+
+// stated is a colour space, primaries or transfer value that says
+// something: not FFmpeg's unspecified (2), nor 0, which is reserved for
+// primaries and transfer and RGB for a matrix no YUV picture has.
+func stated(v int32) bool { return v != 0 && v != 2 }
+
+// colourOptions are the encoder's colour options for c, FFmpeg's
+// AVColorRange, AVColorSpace, AVColorPrimaries and
+// AVColorTransferCharacteristic values by number, for each c states.
+func colourOptions(c ffgo.ColorSpec) map[string]string {
+	opts := map[string]string{}
+	if c.Range != ffgo.ColorRangeUnspecified {
+		opts["color_range"] = strconv.Itoa(int(c.Range))
+	}
+	for name, v := range map[string]int32{
+		"colorspace": int32(c.Space), "color_primaries": int32(c.Primaries), "color_trc": int32(c.Transfer),
+	} {
+		if stated(v) {
+			opts[name] = strconv.Itoa(int(v))
+		}
+	}
+	return opts
 }
