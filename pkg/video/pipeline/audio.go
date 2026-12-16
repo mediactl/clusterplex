@@ -21,6 +21,7 @@ type audioPath struct {
 	refused refusals
 	enc     *ffgo.AudioEncoder
 	res     *ffgo.Resampler
+	norm    *ffgo.FilterGraph // Boost Voices: speechnorm after the resample
 	rate    int
 	layout  string
 	shift   int64 // -start_at_zero's shift in the decoder's time base
@@ -63,6 +64,9 @@ func newAudioPath(job video.Job, in *input, c segmenter) (*audioPath, error) {
 }
 
 func (a *audioPath) close() {
+	if a.norm != nil {
+		_ = a.norm.Close()
+	}
 	if a.res != nil {
 		_ = a.res.Close()
 	}
@@ -124,7 +128,36 @@ func (a *audioPath) frame(f ffgo.Frame) error {
 	}
 	defer func() { _ = r.Free() }()
 	r.SetPTS(f.PTS() - a.shift)
-	return a.enc.Encode(r, a.c.audio)
+	return a.encode(r)
+}
+
+// encode gives a resampled frame to the encoder, through Plex's speechnorm
+// when the job asks it.
+func (a *audioPath) encode(r ffgo.Frame) error {
+	if a.job.Audio.SpeechNorm == "" {
+		return a.enc.Encode(r, a.c.audio)
+	}
+	if a.norm == nil {
+		g, err := ffgo.NewFilterGraph(ffgo.FilterGraphConfig{
+			SampleRate: a.rate, Layout: a.layout, SampleFmt: ffgo.SampleFormatFLTP,
+			TimeBase: a.sd.TimeBase(), Filters: a.job.Audio.SpeechNorm,
+		})
+		if err != nil {
+			return fmt.Errorf("speechnorm: %w", err)
+		}
+		a.norm = g
+	}
+	return a.encodeAll(a.norm.Filter(&r))
+}
+
+func (a *audioPath) encodeAll(fs []*ffgo.Frame, err error) error {
+	for _, f := range fs {
+		if err == nil {
+			err = a.enc.Encode(*f, a.c.audio)
+		}
+		_ = f.Free()
+	}
+	return err
 }
 
 func (a *audioPath) flush() error {
@@ -137,10 +170,15 @@ func (a *audioPath) flush() error {
 	if a.res != nil {
 		tail, err := a.res.Flush()
 		if err == nil && !tail.IsNil() {
-			err = a.enc.Encode(tail, a.c.audio)
+			err = a.encode(tail)
 			_ = tail.Free()
 		}
 		if err != nil {
+			return err
+		}
+	}
+	if a.norm != nil {
+		if err := a.encodeAll(a.norm.Flush()); err != nil {
 			return err
 		}
 	}

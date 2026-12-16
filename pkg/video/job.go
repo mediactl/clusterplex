@@ -96,6 +96,10 @@ type AudioOut struct {
 	SampleRate int
 	BitRate    int64
 	Language   string
+	// SpeechNorm is Plex's "Boost Voices": the speechnorm filter, as the
+	// graph is given it ("speechnorm" or "speechnorm=e=6.25"), applied after
+	// the resample. Empty: none.
+	SpeechNorm string
 }
 
 // BurnIn is a subtitle drawn into the picture.

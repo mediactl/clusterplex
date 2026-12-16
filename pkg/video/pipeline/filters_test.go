@@ -150,3 +150,42 @@ func assertSDR(t *testing.T, path string) {
 	assert.Equal(t, "bt709", s.Transfer)
 	assert.Equal(t, "bt709", s.Space)
 }
+
+var meanVolume = regexp.MustCompile(`mean_volume: (-?[\d.]+) dB`)
+
+// meanDB is the mean volume of path's audio in dB, as FFmpeg's
+// volumedetect reads it after decoding it.
+func meanDB(t *testing.T, path string) float64 {
+	t.Helper()
+	out, err := exec.Command("ffmpeg", "-v", "info", "-nostats", "-i", path, "-vn", "-af", "volumedetect", "-f", "null", "-").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	m := meanVolume.FindSubmatch(out)
+	require.NotNil(t, m, "%s", out)
+	v, err := strconv.ParseFloat(string(m[1]), 64)
+	require.NoError(t, err)
+	return v
+}
+
+func TestBoostVoicesRaisesAQuietVoice(t *testing.T) {
+	// talos, 2026-12-16: Boost Voices' speechnorm was refused by the pool.
+	// A quiet, pulsing tone stands for speech: speechnorm lifts it toward
+	// full scale, so the output is measurably louder than without it.
+	need(t)
+	in := makeClip(t, filepath.Join(t.TempDir(), "quiet.mkv"),
+		"-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25",
+		"-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000,volume=0.02,tremolo=f=2:d=0.8,aformat=channel_layouts=stereo",
+		"-t", "6", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none",
+		"-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k")
+
+	plain := library(t, in)
+	plain.Audio.Channels, plain.Audio.SampleRate = 2, 48000
+	boosted := plain
+	a := *plain.Audio
+	a.SpeechNorm = "speechnorm=expansion=20"
+	boosted.Audio = &a
+
+	quiet := meanDB(t, convert(t, plain, cpu))
+	loud := meanDB(t, convert(t, boosted, cpu))
+	t.Logf("plain %.1f dB, boosted %.1f dB", quiet, loud)
+	assert.Greater(t, loud, quiet+10, "the boosted voice reads %.1f dB, the plain one %.1f dB", loud, quiet)
+}

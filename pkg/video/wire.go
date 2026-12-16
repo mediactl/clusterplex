@@ -40,7 +40,7 @@ func (j Job) Proto() *videopb.Job {
 	if a := j.Audio; a != nil {
 		p.Audio = &videopb.AudioOut{
 			Stream: int32(a.Stream), Copy: a.Copy, Channels: int32(a.Channels), SampleRate: int32(a.SampleRate),
-			BitRate: a.BitRate, Language: a.Language,
+			BitRate: a.BitRate, Language: a.Language, SpeechNorm: a.SpeechNorm,
 		}
 	}
 	if b := j.Burn; b != nil {
@@ -81,7 +81,7 @@ func JobFromProto(p *videopb.Job) Job {
 	if a := p.GetAudio(); a != nil {
 		j.Audio = &AudioOut{
 			Stream: int(a.GetStream()), Copy: a.GetCopy(), Channels: int(a.GetChannels()), SampleRate: int(a.GetSampleRate()),
-			BitRate: a.GetBitRate(), Language: a.GetLanguage(),
+			BitRate: a.GetBitRate(), Language: a.GetLanguage(), SpeechNorm: a.GetSpeechNorm(),
 		}
 	}
 	if b := p.GetBurn(); b != nil {

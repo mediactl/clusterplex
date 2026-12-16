@@ -622,11 +622,86 @@ func pixFmt(list string) (string, error) {
 	return "", refuse("pixel formats %q", list)
 }
 
+// speechnormOption is one of speechnorm's options: its name, its short
+// name and what it takes.
+type speechnormOption struct {
+	name, short string
+	min, max    float64 // a number's range
+	kind        byte    // 'f' a number, 'b' 0 or 1, 'c' a channel list
+}
+
+// speechnormOptions are FFmpeg's af_speechnorm options in the order it reads
+// positional ones.
+var speechnormOptions = []speechnormOption{
+	{"peak", "p", 0, 1, 'f'},
+	{"expansion", "e", 1, 50, 'f'},
+	{"compression", "c", 1, 50, 'f'},
+	{"threshold", "t", 0, 1, 'f'},
+	{"raise", "r", 0, 1, 'f'},
+	{"fall", "f", 0, 1, 'f'},
+	{"channels", "h", 0, 0, 'c'},
+	{"invert", "i", 0, 1, 'b'},
+	{"link", "l", 0, 1, 'b'},
+	{"rms", "m", 0, 1, 'f'},
+}
+
+var speechnormChannels = regexp.MustCompile(`^[A-Za-z0-9+|.-]+$`)
+
+// speechnormFilter reads Plex's "Boost Voices" filter: only options FFmpeg's
+// own speechnorm takes, at values it takes, and returns the filter as the
+// pool's graph is given it (options by their full names, in the order read).
+func speechnormFilter(f filter) (string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for i, a := range f.args {
+		j := i
+		if a.k != "" {
+			j = slices.IndexFunc(speechnormOptions, func(o speechnormOption) bool { return o.name == a.k || o.short == a.k })
+		}
+		if j < 0 || j >= len(speechnormOptions) {
+			return "", refuse("speechnorm option %q", a.k+"="+a.v)
+		}
+		o := speechnormOptions[j]
+		if seen[o.name] {
+			return "", refuse("speechnorm option %s twice", o.name)
+		}
+		seen[o.name] = true
+		switch o.kind {
+		case 'f':
+			n, err := strconv.ParseFloat(a.v, 64)
+			if err != nil || math.IsNaN(n) || n < o.min || n > o.max {
+				return "", refuse("speechnorm %s=%q", o.name, a.v)
+			}
+		case 'b':
+			if a.v != "0" && a.v != "1" {
+				return "", refuse("speechnorm %s=%q", o.name, a.v)
+			}
+		case 'c':
+			if !speechnormChannels.MatchString(a.v) {
+				return "", refuse("speechnorm %s=%q", o.name, a.v)
+			}
+		}
+		out = append(out, o.name+"="+a.v)
+	}
+	if len(out) == 0 {
+		return "speechnorm", nil
+	}
+	return "speechnorm=" + strings.Join(out, ":"), nil
+}
+
 func audioOut(o output) (AudioOut, error) {
 	a := AudioOut{Stream: o.src, Copy: o.opts["-codec"] == "copy", Language: o.opts["language"]}
 	for _, f := range o.filters {
-		if a.Copy || f.name != "aresample" {
+		if a.Copy || (f.name != "aresample" && f.name != "speechnorm") {
 			return a, refuse("audio filter %q", f.name)
+		}
+		if f.name == "speechnorm" {
+			s, err := speechnormFilter(f)
+			if err != nil {
+				return a, err
+			}
+			a.SpeechNorm = s
+			continue
 		}
 		for _, kv := range f.args {
 			switch kv.k {

@@ -498,13 +498,15 @@ func (x *VideoOut) GetLanguage() string {
 }
 
 type AudioOut struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Stream        int32                  `protobuf:"varint,1,opt,name=stream,proto3" json:"stream,omitempty"`
-	Copy          bool                   `protobuf:"varint,2,opt,name=copy,proto3" json:"copy,omitempty"`
-	Channels      int32                  `protobuf:"varint,3,opt,name=channels,proto3" json:"channels,omitempty"`
-	SampleRate    int32                  `protobuf:"varint,4,opt,name=sample_rate,json=sampleRate,proto3" json:"sample_rate,omitempty"`
-	BitRate       int64                  `protobuf:"varint,5,opt,name=bit_rate,json=bitRate,proto3" json:"bit_rate,omitempty"`
-	Language      string                 `protobuf:"bytes,6,opt,name=language,proto3" json:"language,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Stream     int32                  `protobuf:"varint,1,opt,name=stream,proto3" json:"stream,omitempty"`
+	Copy       bool                   `protobuf:"varint,2,opt,name=copy,proto3" json:"copy,omitempty"`
+	Channels   int32                  `protobuf:"varint,3,opt,name=channels,proto3" json:"channels,omitempty"`
+	SampleRate int32                  `protobuf:"varint,4,opt,name=sample_rate,json=sampleRate,proto3" json:"sample_rate,omitempty"`
+	BitRate    int64                  `protobuf:"varint,5,opt,name=bit_rate,json=bitRate,proto3" json:"bit_rate,omitempty"`
+	Language   string                 `protobuf:"bytes,6,opt,name=language,proto3" json:"language,omitempty"`
+	// Plex's Boost Voices: the speechnorm filter as the graph is given it; empty: none.
+	SpeechNorm    string `protobuf:"bytes,7,opt,name=speech_norm,json=speechNorm,proto3" json:"speech_norm,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -577,6 +579,13 @@ func (x *AudioOut) GetBitRate() int64 {
 func (x *AudioOut) GetLanguage() string {
 	if x != nil {
 		return x.Language
+	}
+	return ""
+}
+
+func (x *AudioOut) GetSpeechNorm() string {
+	if x != nil {
+		return x.SpeechNorm
 	}
 	return ""
 }
@@ -1506,7 +1515,7 @@ const file_video_proto_rawDesc = "" +
 	" \x01(\x03R\x0fkeyframeEveryUs\x12 \n" +
 	"\vdeinterlace\x18\v \x01(\bR\vdeinterlace\x12\x19\n" +
 	"\btone_map\x18\f \x01(\bR\atoneMap\x12\x1a\n" +
-	"\blanguage\x18\r \x01(\tR\blanguage\"\xaa\x01\n" +
+	"\blanguage\x18\r \x01(\tR\blanguage\"\xcb\x01\n" +
 	"\bAudioOut\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\x05R\x06stream\x12\x12\n" +
 	"\x04copy\x18\x02 \x01(\bR\x04copy\x12\x1a\n" +
@@ -1514,7 +1523,9 @@ const file_video_proto_rawDesc = "" +
 	"\vsample_rate\x18\x04 \x01(\x05R\n" +
 	"sampleRate\x12\x19\n" +
 	"\bbit_rate\x18\x05 \x01(\x03R\abitRate\x12\x1a\n" +
-	"\blanguage\x18\x06 \x01(\tR\blanguage\"~\n" +
+	"\blanguage\x18\x06 \x01(\tR\blanguage\x12\x1f\n" +
+	"\vspeech_norm\x18\a \x01(\tR\n" +
+	"speechNorm\"~\n" +
 	"\x06BurnIn\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x05R\x05input\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\x05R\x06stream\x12\x14\n" +

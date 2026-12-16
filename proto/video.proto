@@ -71,6 +71,8 @@ message AudioOut {
   int32 sample_rate = 4;
   int64 bit_rate = 5;
   string language = 6;
+  // Plex's Boost Voices: the speechnorm filter as the graph is given it; empty: none.
+  string speech_norm = 7;
 }
 
 message BurnIn {

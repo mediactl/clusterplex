@@ -490,3 +490,72 @@ func TestADeinterlaceOptionFFmpegWouldNotTakeIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// withAudioFilter is the library-hls job with its audio chain's aresample
+// edited by fn.
+func withAudioFilter(t *testing.T, fn func(string) string) ([]string, map[string]string) {
+	t.Helper()
+	c := fixture(t, "library-hls")
+	args := slices.Clone(c.Args)
+	const resample = "aresample=async=1:ochl='stereo':rematrix_maxval=0.000000dB:osr=96000"
+	i := slices.IndexFunc(args, func(a string) bool { return strings.Contains(a, resample) })
+	require.GreaterOrEqual(t, i, 0)
+	args[i] = strings.Replace(args[i], resample, fn(resample), 1)
+	return args, c.Env
+}
+
+func TestBoostVoicesAsksTheJobForSpeechnorm(t *testing.T) {
+	// talos, 2026-12-16: an Apple TV's "Boost Voices" put speechnorm in the
+	// audio chain; it was refused "audio filter speechnorm" and Plex failed
+	// to start the session.
+	for name, c := range map[string]struct {
+		edit func(string) string
+		want string
+	}{
+		"none":                     {func(s string) string { return s }, ""},
+		"bare, after the resample": {func(s string) string { return s + ",speechnorm" }, "speechnorm"},
+		"bare, ahead of it":        {func(s string) string { return "speechnorm," + s }, "speechnorm"},
+		"named options":            {func(s string) string { return s + ",speechnorm=e=6.25:r=0.00001:l=1" }, "speechnorm=expansion=6.25:raise=0.00001:link=1"},
+		"long names":               {func(s string) string { return s + ",speechnorm=peak=0.9:compression=2" }, "speechnorm=peak=0.9:compression=2"},
+		"positional options":       {func(s string) string { return s + ",speechnorm=0.95:12" }, "speechnorm=peak=0.95:expansion=12"},
+		"a channel list":           {func(s string) string { return s + ",speechnorm=h=FL|FR" }, "speechnorm=channels=FL|FR"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			args, env := withAudioFilter(t, c.edit)
+			j, err := video.Parse(args, env)
+			require.NoError(t, err)
+			require.Equal(t, c.want, j.Audio.SpeechNorm)
+			require.Equal(t, 96000, j.Audio.SampleRate, "the resample still reads")
+			require.Equal(t, c.want, video.JobFromProto(j.Proto()).Audio.SpeechNorm, "the ask crosses the wire")
+		})
+	}
+}
+
+func TestASpeechnormOptionFFmpegWouldNotTakeIsRefused(t *testing.T) {
+	for name, edit := range map[string]string{
+		"an unknown option":    "speechnorm=gain=3",
+		"a value out of range": "speechnorm=e=99",
+		"a value not a number": "speechnorm=e=loud",
+		"a bad switch":         "speechnorm=i=2",
+		"an option twice":      "speechnorm=e=3:expansion=4",
+		"an eleventh":          "speechnorm=1:2:2:0:0:0:all:0:0:0:1",
+		"a bad channel list":   "speechnorm=h=$(x)",
+		"another audio filter": "volume=2",
+	} {
+		t.Run(name, func(t *testing.T) {
+			args, env := withAudioFilter(t, func(s string) string { return s + "," + edit })
+			_, err := video.Parse(args, env)
+			require.ErrorIs(t, err, video.ErrShape)
+		})
+	}
+}
+
+func TestSpeechnormOnCopiedAudioIsRefused(t *testing.T) {
+	c := fixture(t, "livetv-hls-dvbsub")
+	args := slices.Clone(c.Args)
+	i := slices.Index(args, "-filter_complex")
+	args[i+1] += ";[0:1]speechnorm[9]"
+	args = append(args, "-map", "[9]", "-codec:9", "copy")
+	_, err := video.Parse(args, c.Env)
+	require.ErrorIs(t, err, video.ErrShape)
+}
