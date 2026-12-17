@@ -463,6 +463,7 @@ func (c *Controller) writeStatus(ctx context.Context, u *unstructured.Unstructur
 		}
 		status["missing"] = list
 	}
+	set("contentRating", out.ContentRating, out.ContentRating != "")
 	if len(out.Labels) > 0 {
 		list := make([]any, len(out.Labels))
 		for i, l := range out.Labels {
@@ -547,6 +548,7 @@ func previousOf(u *unstructured.Unstructured) Previous {
 	p.Poster = imageOf(u, "poster")
 	p.Background = imageOf(u, "background")
 	p.Labels, _, _ = unstructured.NestedStringSlice(u.Object, "status", "labels")
+	p.ContentRating, _, _ = unstructured.NestedString(u.Object, "status", "contentRating")
 	return p
 }
 

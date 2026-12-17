@@ -29,10 +29,15 @@ type Spec struct {
 	TMDBCollection *TMDBCollection `json:"tmdbCollection,omitempty"`
 	Summary        *string         `json:"summary,omitempty"`
 	SortTitle      *string         `json:"sortTitle,omitempty"`
-	Poster         *Image          `json:"poster,omitempty"`
-	Background     *Image          `json:"background,omitempty"`
-	Settings       *Settings       `json:"settings,omitempty"`
-	Visibility     *Visibility     `json:"visibility,omitempty"`
+	// ContentRating is the collection's own content rating in Plex. An
+	// account whose share lists the ratings it may play is shown only the
+	// collections whose own rating is one of them, whatever their items
+	// are rated, and Plex gives a collection none.
+	ContentRating *string     `json:"contentRating,omitempty"`
+	Poster        *Image      `json:"poster,omitempty"`
+	Background    *Image      `json:"background,omitempty"`
+	Settings      *Settings   `json:"settings,omitempty"`
+	Visibility    *Visibility `json:"visibility,omitempty"`
 	// Labels are the Plex labels the collection carries.
 	Labels []string `json:"labels,omitempty"`
 }

@@ -99,6 +99,10 @@ type Previous struct {
 	// Labels are the labels the last sync put on the collection: the
 	// spec's then. One the spec no longer lists is taken off.
 	Labels []string
+	// ContentRating is the content rating the last sync kept on the
+	// collection: the spec's then. With none stated any more it is taken
+	// off, if Plex still holds that one.
+	ContentRating string
 }
 
 // Outcome is a sync's result, which the resource's status records.
@@ -121,6 +125,9 @@ type Outcome struct {
 	// the ones this controller keeps on the collection. A sync that did not
 	// reach Plex keeps the last sync's.
 	Labels []string
+	// ContentRating is the content rating the spec states, recorded the
+	// same way.
+	ContentRating string
 }
 
 // Labeler is the part of Plex's API that edits a collection's labels. The
@@ -190,7 +197,10 @@ func reasonOf(err error) string {
 // It never creates or changes anything before every rule of the filter
 // compiles, and never creates when Plex could not say what it holds.
 func (s *Syncer) Sync(ctx context.Context, namespace string, spec Spec, prev Previous) Outcome {
-	out := Outcome{RatingKey: prev.RatingKey, Adopted: prev.Adopted, Poster: prev.Poster, Background: prev.Background, Labels: prev.Labels}
+	out := Outcome{
+		RatingKey: prev.RatingKey, Adopted: prev.Adopted, Poster: prev.Poster, Background: prev.Background,
+		Labels: prev.Labels, ContentRating: prev.ContentRating,
+	}
 	if err := s.sync(ctx, namespace, spec, prev, &out); err != nil {
 		out.Reason, out.Message = reasonOf(err), err.Error()
 	}
@@ -323,6 +333,33 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 				notes = append(notes, "labels")
 			}
 		}
+	}
+
+	// 5c. The content rating: the spec's is put on and locked, and one
+	// this controller put on is taken off when the spec states none any
+	// more. One Plex holds that this controller did not put there is left:
+	// somebody set it in Plex.
+	switch {
+	case spec.ContentRating != nil && *spec.ContentRating != "":
+		if col.ContentRating != *spec.ContentRating {
+			if err := s.PMS.EditCollection(ctx, section.Key, col.RatingKey, "contentRating", *spec.ContentRating); err != nil {
+				return err
+			}
+			wrote = true
+			if !created {
+				notes = append(notes, "contentRating")
+			}
+		}
+		out.ContentRating = *spec.ContentRating
+	case prev.ContentRating != "":
+		if col.ContentRating == prev.ContentRating {
+			if err := s.PMS.EditCollection(ctx, section.Key, col.RatingKey, "contentRating", ""); err != nil {
+				return err
+			}
+			wrote = true
+			notes = append(notes, "contentRating")
+		}
+		out.ContentRating = ""
 	}
 
 	// 6. Presentation, each part only when stated. An image that cannot

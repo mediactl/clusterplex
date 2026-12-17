@@ -226,8 +226,29 @@ func TestEditCollectionLocksTheField(t *testing.T) {
 	assert.Equal(t, "Every dub.", q.Get("summary.value"))
 	assert.Equal(t, "1", q.Get("summary.locked"))
 
-	require.Error(t, c.EditCollection(t.Context(), "2", "901", "thumb", "x"), "only title, summary and titleSort")
+	require.Error(t, c.EditCollection(t.Context(), "2", "901", "thumb", "x"), "only title, summary, titleSort and contentRating")
 	assert.Len(t, *got, 1)
+}
+
+// A collection's own content rating is set locked, and taken off by an
+// empty value with the lock released: Plex holds no empty rating.
+func TestEditCollectionSetsAContentRatingLockedAndTakesItOffUnlocked(t *testing.T) {
+	c, got := pms(t, map[string]string{"PUT /library/sections/2/all": ``})
+	require.NoError(t, c.EditCollection(t.Context(), "2", "901", "contentRating", "TV-G"))
+	q := (*got)[0].Query
+	assert.Equal(t, "18", q.Get("type"))
+	assert.Equal(t, "901", q.Get("id"))
+	assert.Equal(t, "TV-G", q.Get("contentRating.value"))
+	assert.Equal(t, "1", q.Get("contentRating.locked"))
+
+	require.NoError(t, c.EditCollection(t.Context(), "2", "901", "contentRating", ""))
+	q = (*got)[1].Query
+	assert.True(t, q.Has("contentRating.value"))
+	assert.Empty(t, q.Get("contentRating.value"))
+	assert.Equal(t, "0", q.Get("contentRating.locked"))
+
+	require.NoError(t, c.EditCollection(t.Context(), "2", "901", "summary", ""))
+	assert.Equal(t, "1", (*got)[2].Query.Get("summary.locked"), "an empty summary is a stated one, and stays locked")
 }
 
 func TestCollectionPrefsReadsModeAndOrder(t *testing.T) {

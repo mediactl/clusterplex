@@ -23,6 +23,10 @@ import (
 // fakeCollection is a collection the fake PMS holds.
 type fakeCollection struct {
 	Section, Title, Subtype, GUID, Content, Summary, TitleSort string
+	// ContentRating is the collection's own rating; RatingLocked says the
+	// field is locked, as Plex holds it beside the value.
+	ContentRating string
+	RatingLocked  bool
 	Smart                                                      bool
 	ChildCount                                                 int
 	Children                                                   []string
@@ -201,6 +205,9 @@ func (f *fakePMS) colJSON(rk string, c *fakeCollection) map[string]any {
 	if c.TitleSort != "" {
 		m["titleSort"] = c.TitleSort
 	}
+	if c.ContentRating != "" {
+		m["contentRating"] = c.ContentRating
+	}
 	if len(c.Labels) > 0 {
 		var tags []map[string]string
 		for _, l := range c.Labels {
@@ -254,10 +261,13 @@ func (f *fakePMS) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		for field, ptr := range map[string]*string{"title": &c.Title, "summary": &c.Summary, "titleSort": &c.TitleSort} {
+		for field, ptr := range map[string]*string{"title": &c.Title, "summary": &c.Summary, "titleSort": &c.TitleSort, "contentRating": &c.ContentRating} {
 			if v, ok := q[field+".value"]; ok {
 				*ptr = v[0]
 			}
+		}
+		if v, ok := q["contentRating.locked"]; ok {
+			c.RatingLocked = v[0] == "1"
 		}
 		// Labels, as plexapi's _tagHelper sends them: label[i].tag.tag adds
 		// one, label[].tag.tag- removes the comma-joined ones.

@@ -49,6 +49,10 @@ type Collection struct {
 	// titleSort nobody set.
 	Summary   string `json:"summary"`
 	TitleSort string `json:"titleSort"`
+	// ContentRating is the collection's own content rating ("G", "TV-G"),
+	// apart from its items'; Plex omits it for a collection given none,
+	// which is every collection nobody gave one.
+	ContentRating string `json:"contentRating"`
 	// Labels are the collection's labels, as a read of the one collection
 	// lists them ("Label": [{"tag": "x"}]); a list of collections may omit
 	// them.
@@ -248,15 +252,26 @@ func (c *Client) pagedItems(ctx context.Context, path string, q url.Values) ([]I
 }
 
 // editableFields are the collection fields EditCollection sets and locks.
-var editableFields = map[string]bool{"title": true, "summary": true, "titleSort": true}
+var editableFields = map[string]bool{"title": true, "summary": true, "titleSort": true, "contentRating": true}
 
-// EditCollection sets one of a collection's title, summary or titleSort,
-// locked so no agent refresh replaces it.
+// EditCollection sets one of a collection's title, summary, titleSort or
+// contentRating, locked so no agent refresh replaces it. An empty
+// contentRating takes the rating off and unlocks it: Plex holds a
+// collection with no rating, never one with an empty one.
+//
+// Confirmed on a live server, 2026-12-16: contentRating.value=TV-MA with
+// contentRating.locked=1 put the rating on the collection (in its own
+// metadata and in the section's list of collections) and locked the
+// field; contentRating.value= with contentRating.locked=0 took both off.
 func (c *Client) EditCollection(ctx context.Context, sectionKey, ratingKey, field, value string) error {
 	if !editableFields[field] {
 		return fmt.Errorf("plex: a collection's %q is not an editable field", field)
 	}
-	q := url.Values{"type": {collectionType}, "id": {ratingKey}, field + ".value": {value}, field + ".locked": {"1"}}
+	locked := "1"
+	if field == "contentRating" && value == "" {
+		locked = "0"
+	}
+	q := url.Values{"type": {collectionType}, "id": {ratingKey}, field + ".value": {value}, field + ".locked": {locked}}
 	return c.do(ctx, http.MethodPut, "/library/sections/"+url.PathEscape(sectionKey)+"/all", q, nil)
 }
 
