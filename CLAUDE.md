@@ -154,6 +154,15 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
     records. Two resources of one library, title (in any case) and item
     type are a `Conflict` for the newer; two TMDB collections that state no
     title are the same only when they name the same collection.
+    The rule is Plex's, not a choice (PMS 1.43.5, 2026-12-30,
+    `TestLiveANormalCollectionIsItsTitle`): a normal collection is its
+    title, so two made under one title in a library are two rating keys
+    over one list of members, and a rename to a title another holds is a
+    409. Two smart collections of one title stay apart (each is its
+    filter, and a filter may list guids), shown in Plex's sort order.
+    So every person's recommended collection cannot be titled alike while
+    they are normal collections (owner, 2026-12-30: "Also retitle in
+    Plex", "Check Plex first, then build").
   - It adopts only a person-made collection (`collection://` GUID) of the
     same title (in any case), item type and kind; a metadata agent's is
     `NotAdoptable`.

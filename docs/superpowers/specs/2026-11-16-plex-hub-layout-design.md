@@ -327,10 +327,20 @@ Recently Added, with every hub promoted where its collection's
 `spec.visibility` says. So the move (§7, item 2) holds on a claimed server
 for collection hubs.
 
-**One title in a library, and the recommender (open).** The owner also
-wants each person's own collection to read alike ("Recommended Movies").
-`firstHolder` gives a title in a library to the oldest PlexCollection and
-`find` adopts by title, so that needs a way to tell the recommender's
-collections apart that is not their title, before clustarr's declarations
-drop `{name}`.
+**One title in a library, and the recommender (checked, not built).** The
+owner also wanted each person's own collection to read alike ("Recommended
+Movies"), and, told that `firstHolder` gives a title in a library to the
+oldest PlexCollection, said "Check Plex first, then build". Checked on the
+shared rig's unclaimed PMS 1.43.5 with a throwaway library of four matched
+films, by the calls the sync makes (`TestLiveANormalCollectionIsItsTitle`):
+two normal collections made under one title have two rating keys and one
+list of members (each lists the other's films), and `PUT
+/library/sections/<key>/all?type=18&id=<ratingKey>&title.value=<a held
+title>` is a 409. So the rule is Plex's and nothing was built: with one
+title every person's picks would be one list. What does stay apart is two
+smart collections of one title, and a smart filter may name films by a
+comma list of guids (`type=1&guid=<a>,<b>`), which Plex shows in its own
+sort order, not the order given. That would be a different recommender
+collection (a filter, not members; no ranking in Plex) and is the owner's
+to decide.
 
