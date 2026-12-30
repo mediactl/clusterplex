@@ -98,6 +98,66 @@ func Compile(f Filter, sort *Sort, limit *int32, itemType string, m api.SectionM
 	return encode(append(ps, body...)), nil
 }
 
+// CompileMembers builds the filter of a smart collection of members: the
+// type, the sort (the spec's, checked against the library's as Compile
+// checks it, else carry's), with smart.Unwatched the library's "unwatched"
+// boolean (a movie's "unwatched", a show's "show.unwatchedLeaves") and an
+// and, then the members' GUIDs in one guid rule, encoded as Compile
+// encodes. There is no limit: a members collection holds what it lists.
+//
+// No GUIDs is an error and never a query: a filter that names no member
+// matches the whole library.
+func CompileMembers(itemType string, guids []string, smart Smart, sort *Sort, m api.SectionMeta, carry Carry) (string, error) {
+	n := ItemTypeNumber(itemType)
+	if n == 0 {
+		return "", fmt.Errorf("%w: itemType: %q is not movie, show, season or episode", ErrInvalidRule, itemType)
+	}
+	guids = slices.DeleteFunc(slices.Clone(guids), func(g string) bool { return g == "" })
+	if len(guids) == 0 {
+		return "", fmt.Errorf("%w: a filter of no members would match the whole library", ErrInvalidRule)
+	}
+	ps := []pair{{"type", strconv.Itoa(n)}}
+	if sort != nil && !slices.Contains(m.Sorts, sort.Field) {
+		return "", fmt.Errorf("%w: sort.field: the library sorts by none of %q (it takes %s)", ErrInvalidRule, sort.Field, strings.Join(m.Sorts, ", "))
+	}
+	switch {
+	case sort != nil:
+		s := sort.Field
+		if sort.Descending {
+			s += ":desc"
+		}
+		ps = append(ps, pair{"sort", s})
+	case carry.Sort != "":
+		ps = append(ps, pair{"sort", carry.Sort})
+	}
+	if smart.Unwatched {
+		key, ok := unwatchedField(itemType, m)
+		if !ok {
+			return "", fmt.Errorf("%w: smart.unwatched: the library has no boolean field for what is not watched (a %s's %s)", ErrInvalidRule, itemType, map[string]string{"movie": "unwatched", "show": "show.unwatchedLeaves"}[itemType])
+		}
+		ps = append(ps, pair{key, "1"}, pair{"and", "1"})
+	}
+	ps = append(ps, pair{"guid", strings.Join(guids, ",")})
+	return encode(ps), nil
+}
+
+// unwatchedField is the Meta's boolean field for "not watched" in a library
+// of this item type: a movie's "unwatched", a show's "show.unwatchedLeaves"
+// (a show with an episode left), not another type's of the same name
+// ("episode.unwatched").
+func unwatchedField(itemType string, m api.SectionMeta) (string, bool) {
+	last, prefix := "unwatched", "movie"
+	if itemType == "show" {
+		last, prefix = "unwatchedLeaves", "show"
+	}
+	for _, key := range []string{last, prefix + "." + last} {
+		if m.Fields[key] == "boolean" {
+			return key, true
+		}
+	}
+	return "", false
+}
+
 // compileFilter is the filter's body: a top level of match all holding
 // only conditions joins them; any other top level wraps each entry, and
 // itself, in push/pop.

@@ -31,6 +31,9 @@ type memberPlan struct {
 	want    []string
 	missing []Member
 	total   int
+	// guids are the distinct full GUIDs of the Plex items matched, in
+	// member order: a smart collection of members filters by them.
+	guids []string
 }
 
 // planMembers resolves the members to Plex items by GUID. A resolver
@@ -73,24 +76,24 @@ func (s *Syncer) planCatalogItems(ctx context.Context, sectionKey string, spec S
 func (s *Syncer) planGUIDs(ctx context.Context, sectionKey, specItemType string, members []Member, guids map[Member]string) (memberPlan, error) {
 	p := memberPlan{total: len(members)}
 	itemType := ItemTypeNumber(specItemType)
-	index, cached, err := s.guidIndex(ctx, sectionKey, itemType, false)
+	gi, cached, err := s.guidIndex(ctx, sectionKey, itemType, false)
 	if err != nil {
 		return p, err
 	}
 	if cached {
 		// An item scanned in since the index was read: read it once more.
 		for _, m := range members {
-			if g, ok := guids[m]; ok && len(index[baseGUID(g)]) == 0 {
-				if index, _, err = s.guidIndex(ctx, sectionKey, itemType, true); err != nil {
+			if g, ok := guids[m]; ok && len(gi.byGUID[baseGUID(g)]) == 0 {
+				if gi, _, err = s.guidIndex(ctx, sectionKey, itemType, true); err != nil {
 					return p, err
 				}
 				break
 			}
 		}
 	}
-	seen := map[string]bool{}
+	seen, seenGUID := map[string]bool{}, map[string]bool{}
 	for _, m := range members {
-		rks := index[baseGUID(guids[m])]
+		rks := gi.byGUID[baseGUID(guids[m])]
 		if guids[m] == "" || len(rks) == 0 {
 			p.missing = append(p.missing, m)
 			continue
@@ -99,6 +102,10 @@ func (s *Syncer) planGUIDs(ctx context.Context, sectionKey, specItemType string,
 			if !seen[rk] {
 				seen[rk] = true
 				p.want = append(p.want, rk)
+			}
+			if g := gi.full[rk]; g != "" && !seenGUID[g] {
+				seenGUID[g] = true
+				p.guids = append(p.guids, g)
 			}
 		}
 	}
@@ -114,39 +121,44 @@ const guidIndexTTL = 5 * time.Minute
 // guidIndex is a cached index and when it was read.
 type guidIndex struct {
 	byGUID map[string][]string
-	read   time.Time
+	// full is each rating key's full GUID, an edition's included.
+	full map[string]string
+	read time.Time
 }
 
 // guidIndex maps a section's items of one type by base GUID to their
 // rating keys, cached unless fresh or older than guidIndexTTL; it reports
 // whether it was cached.
-func (s *Syncer) guidIndex(ctx context.Context, sectionKey string, itemType int, fresh bool) (map[string][]string, bool, error) {
+func (s *Syncer) guidIndex(ctx context.Context, sectionKey string, itemType int, fresh bool) (guidIndex, bool, error) {
 	key := sectionKey + "/" + strconv.Itoa(itemType)
 	now := s.now()
 	s.mu.Lock()
 	cached, ok := s.guids[key]
 	s.mu.Unlock()
 	if ok && !fresh && now.Sub(cached.read) < guidIndexTTL {
-		return cached.byGUID, true, nil
+		return cached, true, nil
 	}
 	items, err := s.PMS.SectionItems(ctx, sectionKey, itemType)
 	if err != nil {
-		return nil, false, err
+		return guidIndex{}, false, err
 	}
 	index := make(map[string][]string, len(items))
+	full := make(map[string]string, len(items))
 	for _, it := range items {
 		if it.GUID != "" {
 			b := baseGUID(it.GUID)
 			index[b] = append(index[b], it.RatingKey)
+			full[it.RatingKey] = it.GUID
 		}
 	}
 	s.mu.Lock()
 	if s.guids == nil {
 		s.guids = map[string]guidIndex{}
 	}
-	s.guids[key] = guidIndex{byGUID: index, read: now}
+	gi := guidIndex{byGUID: index, full: full, read: now}
+	s.guids[key] = gi
 	s.mu.Unlock()
-	return index, false, nil
+	return gi, false, nil
 }
 
 // syncMembers adds the items Plex lacks and removes the ones no member

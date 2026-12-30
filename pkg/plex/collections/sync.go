@@ -128,6 +128,11 @@ type Outcome struct {
 	// ContentRating is the content rating the spec states, recorded the
 	// same way.
 	ContentRating string
+	// Withdrawn says a smart collection of members had no member in Plex
+	// and holds no collection now: the status keeps nothing of the one it
+	// had (its key, content and count), where a refusal keeps the last
+	// sync's.
+	Withdrawn bool
 }
 
 // Labeler is the part of Plex's API that edits a collection's labels. The
@@ -213,7 +218,13 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 	if err != nil {
 		return err
 	}
-	smart := spec.Filter != nil
+	smartMembers := spec.smartOfMembers()
+	smart := spec.Filter != nil || smartMembers
+	if spec.Recommended != nil && spec.Recommended.Everyone {
+		// A declaration for everyone is read by the people's collections
+		// and is never a collection in Plex.
+		return refuse(ReasonWaiting, "a declaration for everyone is never a collection in Plex; each person's own is")
+	}
 
 	// 2. Compile a smart collection's filter -- every rule checked and
 	// every tag resolved before Plex is touched -- or resolve a normal
@@ -233,6 +244,25 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 		}
 		out.MissingMembers = len(members.missing)
 		out.Missing = members.missing[:min(len(members.missing), maxMissing)]
+	case smartMembers:
+		// The members as Plex holds them, before anything is written: a
+		// filter naming none would match the whole library.
+		if spec.Members != nil && len(spec.Members.Items) > 0 {
+			if members, err = s.planMembers(ctx, namespace, section.Key, spec); err != nil {
+				return err
+			}
+		}
+		out.MissingMembers = len(members.missing)
+		out.Missing = members.missing[:min(len(members.missing), maxMissing)]
+		if len(members.guids) == 0 {
+			return s.withdraw(ctx, prev, out, len(spec.memberItems()))
+		}
+		if meta, err = s.meta(ctx, section.Key); err != nil {
+			return err
+		}
+		if _, err := s.compileMembers(spec, members, meta, Carry{}); err != nil {
+			return err
+		}
 	case smart:
 		if meta, err = s.meta(ctx, section.Key); err != nil {
 			return err
@@ -249,9 +279,66 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 	}
 
 	// 3. Find, adopt or create.
-	col, adopted, err := s.find(ctx, section.Key, spec, prev.RatingKey, prev.HeldByOthers)
-	if err != nil {
-		return err
+	var col *api.Collection
+	var adopted bool
+	var reformNote string
+	// reform deletes the recorded collection, which is of the other form,
+	// and forgets what went with it: the resource goes on as if it held
+	// none, so every rule of its form still decides.
+	reform := func(rk, note string) error {
+		if err := s.PMS.DeleteCollection(ctx, rk); err != nil && !errors.Is(err, api.ErrNotFound) {
+			return err
+		}
+		prev.RatingKey, prev.Poster, prev.Background, prev.Labels, prev.ContentRating, prev.Adopted = "", nil, nil, nil, "", false
+		out.RatingKey, out.Adopted, out.Poster, out.Background, out.Labels, out.ContentRating = "", false, nil, nil, nil, ""
+		reformNote = fmt.Sprintf("; deleted its %s collection (ratingKey %s), which the form is not", note, rk)
+		return nil
+	}
+	switch {
+	case smartMembers:
+		var reformed string
+		if col, adopted, reformed, err = s.findMembers(ctx, section.Key, spec, prev.RatingKey, prev.HeldByOthers); err != nil {
+			return err
+		}
+		if reformed != "" {
+			// The recorded collection is a normal one and the resource a
+			// smart one of its members now.
+			if err := reform(reformed, "normal"); err != nil {
+				return err
+			}
+		}
+	case spec.Filter == nil && spec.TMDBCollection == nil && prev.RatingKey != "" && prev.HeldByOthers[prev.RatingKey] == "":
+		// A normal collection of members whose recorded collection is a
+		// smart one of members: the way back from a shared title. Only its
+		// own recorded one is deleted, never a same-title one it did not
+		// make; a title another normal resource holds is that resource's
+		// (firstHolder), and nothing is made under it.
+		c, err := s.PMS.Collection(ctx, prev.RatingKey)
+		switch {
+		case err == nil && c.Subtype == spec.ItemType && c.Smart:
+			// Every normal rule decides as if none were recorded, and the
+			// recorded one is deleted only when they let a collection be
+			// made or adopted: a refusal leaves it as it is. It is no
+			// other collection's rival for the title, and a smart collection
+			// another resource holds is its own filter, not a holder of the
+			// title.
+			if col, adopted, err = s.find(ctx, section.Key, spec, "", prev.HeldByOthers, prev.RatingKey); err != nil {
+				return err
+			}
+			if err := reform(prev.RatingKey, "smart"); err != nil {
+				return err
+			}
+		case err != nil && !errors.Is(err, api.ErrNotFound):
+			return err
+		default:
+			if col, adopted, err = s.find(ctx, section.Key, spec, prev.RatingKey, prev.HeldByOthers, ""); err != nil {
+				return err
+			}
+		}
+	default:
+		if col, adopted, err = s.find(ctx, section.Key, spec, prev.RatingKey, prev.HeldByOthers, ""); err != nil {
+			return err
+		}
 	}
 	var notes []string
 	wrote := false
@@ -273,6 +360,7 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 	default:
 		out.Reason = ReasonSynced
 	}
+	out.Message += reformNote
 	out.RatingKey = col.RatingKey
 	created := out.Reason == ReasonCreated
 
@@ -289,11 +377,16 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 	}
 	if !created && smart {
 		current, carry := ParseContent(col.Content)
-		q, err := s.compile(ctx, spec, meta, carry)
+		var q string
+		if smartMembers {
+			q, err = s.compileMembers(spec, members, meta, carry)
+		} else {
+			q, err = s.compile(ctx, spec, meta, carry)
+		}
 		if err != nil {
 			return err
 		}
-		if q != current {
+		if q != current && (!smartMembers || !sameMembersQuery(q, current)) {
 			if err := s.PMS.SetCollectionFilter(ctx, col.RatingKey, SmartURI(s.MachineID, section.Key, q)); err != nil {
 				return err
 			}
@@ -321,12 +414,14 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 
 	// 5b. Labels: the spec's are put on, and one this controller put on
 	// that the spec no longer lists is taken off.
-	if l, ok := s.PMS.(Labeler); ok && (len(spec.Labels) > 0 || len(prev.Labels) > 0) {
-		changed, err := s.syncLabels(ctx, l, section.Key, col.RatingKey, spec.Labels, prev.Labels)
+	// A topic is a label too (TopicLabel).
+	labels := wantedLabels(spec)
+	if l, ok := s.PMS.(Labeler); ok && (len(labels) > 0 || len(prev.Labels) > 0) {
+		changed, err := s.syncLabels(ctx, l, section.Key, col.RatingKey, labels, prev.Labels)
 		if err != nil {
 			return err
 		}
-		out.Labels = slices.Clone(spec.Labels)
+		out.Labels = slices.Clone(labels)
 		if changed {
 			wrote = true
 			if !created {
@@ -481,6 +576,13 @@ func (s *Syncer) fromCatalog(ctx context.Context, spec Spec) (Spec, []CatalogIte
 // compiled filter, or a normal one's items. A normal collection none of
 // whose members Plex holds is not created.
 func (s *Syncer) contentURI(ctx context.Context, sectionKey string, spec Spec, meta api.SectionMeta, members memberPlan) (string, error) {
+	if spec.smartOfMembers() {
+		q, err := s.compileMembers(spec, members, meta, Carry{})
+		if err != nil {
+			return "", err
+		}
+		return SmartURI(s.MachineID, sectionKey, q), nil
+	}
 	if spec.Filter != nil {
 		q, err := s.compile(ctx, spec, meta, Carry{})
 		if err != nil {
@@ -522,10 +624,11 @@ func (s *Syncer) section(ctx context.Context, spec Spec) (api.Section, error) {
 // find is the collection the resource holds: its recorded ratingKey's,
 // else one of its title (in any case) and item type to adopt, never one
 // another resource holds; nil when there is none.
-// Only a 404 for the recorded ratingKey lets it look further, and a
+// ignore is a collection that is not looked at (the recorded one about to
+// be deleted). Only a 404 for the recorded ratingKey lets it look further, and a
 // candidate it may not adopt stops it, so nothing is ever created beside
 // a collection Plex already has.
-func (s *Syncer) find(ctx context.Context, sectionKey string, spec Spec, ratingKey string, held map[string]string) (*api.Collection, bool, error) {
+func (s *Syncer) find(ctx context.Context, sectionKey string, spec Spec, ratingKey string, held map[string]string, ignore string) (*api.Collection, bool, error) {
 	smart := spec.Filter != nil
 	if ratingKey != "" {
 		c, err := s.PMS.Collection(ctx, ratingKey)
@@ -549,6 +652,11 @@ func (s *Syncer) find(ctx context.Context, sectionKey string, spec Spec, ratingK
 			continue
 		}
 		switch {
+		case c.RatingKey == ignore:
+			// The collection about to be deleted: no rival.
+		case held[c.RatingKey] != "" && ignore != "" && c.Smart:
+			// After a way back from a smart collection: another's smart
+			// one is its filter's, and shares the title.
 		case held[c.RatingKey] != "":
 			heldCol = &list[i]
 		case !c.MadeByPerson():
@@ -648,4 +756,112 @@ func (s *Syncer) Delete(ctx context.Context, ratingKey string) error {
 		return nil
 	}
 	return s.PMS.DeleteCollection(ctx, ratingKey)
+}
+
+// compileMembers is the filter of a smart collection of members.
+func (s *Syncer) compileMembers(spec Spec, members memberPlan, meta api.SectionMeta, carry Carry) (string, error) {
+	return CompileMembers(spec.ItemType, members.guids, *spec.SmartMembers(), spec.Sort, meta, carry)
+}
+
+// sameMembersQuery says two filters of members differ at most in the order
+// of their GUIDs, which Plex may keep as it likes.
+func sameMembersQuery(a, b string) bool {
+	norm := func(q string) string {
+		ps := pairs(q)
+		for i, p := range ps {
+			if p.key == "guid" {
+				list := strings.Split(p.value, ",")
+				slices.Sort(list)
+				ps[i].value = strings.Join(list, ",")
+			}
+		}
+		return encode(ps)
+	}
+	return norm(a) == norm(b)
+}
+
+// withdraw is a smart collection of members none of whose members Plex
+// holds: its filter would name nothing and match the whole library, so
+// none is ever written; the collection the resource recorded, if any, is
+// deleted, and one is made once a member is in Plex. A collection another
+// resource holds is left to it.
+func (s *Syncer) withdraw(ctx context.Context, prev Previous, out *Outcome, total int) error {
+	if prev.RatingKey != "" && prev.HeldByOthers[prev.RatingKey] == "" {
+		if err := s.PMS.DeleteCollection(ctx, prev.RatingKey); err != nil && !errors.Is(err, api.ErrNotFound) {
+			return err
+		}
+	}
+	out.RatingKey, out.Adopted, out.Poster, out.Background = "", false, nil, nil
+	out.Labels, out.ContentRating, out.Content, out.ItemCount = nil, "", "", 0
+	out.Withdrawn = true
+	out.Reason = ReasonWaiting
+	out.Message = fmt.Sprintf("none of its %d members is in Plex; the collection is made once one is", total)
+	if prev.RatingKey != "" {
+		out.Message += fmt.Sprintf(" (deleted ratingKey %s)", prev.RatingKey)
+	}
+	return nil
+}
+
+// findMembers is find for a smart collection of members. The recorded
+// collection is its own if smart (a filter's is put right by the sync), and
+// is returned as the third result, to be deleted and made afresh, if
+// normal. Beside the others of its title it is made, since a smart
+// collection is its filter and not its title: a collection of the title
+// another resource holds, a normal one or an agent's is none of its
+// business. Only after its recorded one is lost does it adopt, among the
+// unheld smart collections a person made of the title, the one that holds
+// every one of the spec's labels (a person's row label tells its own), and
+// only when the spec lists a label; two such are a conflict.
+func (s *Syncer) findMembers(ctx context.Context, sectionKey string, spec Spec, ratingKey string, held map[string]string) (*api.Collection, bool, string, error) {
+	if ratingKey != "" && held[ratingKey] == "" {
+		c, err := s.PMS.Collection(ctx, ratingKey)
+		switch {
+		case err == nil && c.Subtype == spec.ItemType && c.Smart:
+			return &c, false, "", nil
+		case err == nil && c.Subtype == spec.ItemType:
+			return nil, false, ratingKey, nil
+		case err == nil, errors.Is(err, api.ErrNotFound):
+			// Deleted in Plex, or the key names something else now.
+		default:
+			return nil, false, "", err
+		}
+	}
+	if len(spec.Labels) == 0 {
+		return nil, false, "", nil
+	}
+	list, err := s.PMS.Collections(ctx, sectionKey)
+	if err != nil {
+		return nil, false, "", err
+	}
+	var matched []api.Collection
+	for _, c := range list {
+		if !strings.EqualFold(c.Title, spec.Title) || c.Subtype != spec.ItemType || !c.Smart || !c.MadeByPerson() || held[c.RatingKey] != "" {
+			continue
+		}
+		// A listing may omit labels: read the collection itself.
+		full, err := s.PMS.Collection(ctx, c.RatingKey)
+		switch {
+		case errors.Is(err, api.ErrNotFound):
+			continue
+		case err != nil:
+			return nil, false, "", err
+		}
+		holdsAll := true
+		for _, l := range spec.Labels {
+			if !slices.ContainsFunc(full.Labels, func(t api.Tag) bool { return strings.EqualFold(t.Tag, l) }) {
+				holdsAll = false
+				break
+			}
+		}
+		if holdsAll {
+			matched = append(matched, full)
+		}
+	}
+	switch len(matched) {
+	case 0:
+		return nil, false, "", nil
+	case 1:
+		return &matched[0], true, "", nil
+	}
+	return nil, false, "", refuse(ReasonConflict, "Plex has %d smart collections titled %q that carry this resource's labels; delete or relabel all but one", len(matched), spec.Title)
 }

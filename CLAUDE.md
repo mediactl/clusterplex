@@ -163,6 +163,42 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
     So every person's recommended collection cannot be titled alike while
     they are normal collections (owner, 2026-12-30: "Also retitle in
     Plex", "Check Plex first, then build").
+  - **A smart collection of members** (owner, 2026-12-30, clustarr's
+    `docs/superpowers/specs/2026-12-30-personal-collections-design.md` §4.4):
+    `spec.members.smart`, or `spec.recommended.smart` on a recommended
+    spec (`Spec.SmartMembers()`; read from either so a spec whose members
+    and form are written in two applies is never a normal collection
+    between them), keeps the listed members as a smart collection whose
+    filter is `type`, the sort, with `smart.unwatched` the library's
+    boolean (a movie's `unwatched`, a show's `show.unwatchedLeaves`) and
+    `and=1`, then `guid=<g1>,<g2>,...` (`CompileMembers`): the full GUIDs of
+    the Plex items the members match, an edition's included. Several of one
+    title stand side by side: `firstHolder` calls neither two such specs nor
+    a declaration `recommended.everyone` (which is never a collection in
+    Plex) a conflict, and `findMembers` tells its own by the recorded
+    ratingKey, then (only after that is lost, and only when the spec lists
+    labels) by the labels of the unheld smart collections of the title,
+    where two are a `Conflict` and none is a new collection; a same-title
+    normal, held or agent-made collection is no refusal.
+    **A filter of no members is never written**: it would match the whole
+    library, so `CompileMembers` refuses no GUIDs and a sync with none
+    matched deletes the recorded collection, records no ratingKey and is
+    `Waiting` (never `CreateCollection` or `SetCollectionFilter`). A
+    recorded collection that is normal is deleted and a smart one made
+    (`ActionCreated`, the old key in the message) so a form never lingers
+    under a title another holds. The way back (a recorded smart collection
+    of members under a spec that is normal members now) deletes the
+    resource's own recorded one, and only once every normal rule
+    (`firstHolder`, adoption by title, `NotAdoptable`) lets a collection be
+    made or adopted in its place; nothing is made under a title another
+    normal resource holds (that is `firstHolder`'s Conflict). Every other
+    `NotSmart` case stands. A sync that finds no member in Plex is
+    `Withdrawn`: the status keeps no ratingKey, content or count. Plex may order the GUIDs as it
+    likes: only a different set is drift. `spec.topics` are labels too
+    (`TopicLabel`, `Clustarr-topic-<slug>`, clustarr's `topics.Label` byte
+    for byte), kept beside `spec.labels` and recorded in `status.labels`.
+    `TestLiveSmartCollectionsOfMembersShareATitle` is the proof against a
+    real server (`CLUSTERPLEX_TEST_PMS_URL`).
   - It adopts only a person-made collection (`collection://` GUID) of the
     same title (in any case), item type and kind; a metadata agent's is
     `NotAdoptable`.

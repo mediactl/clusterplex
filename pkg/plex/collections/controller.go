@@ -379,7 +379,9 @@ func holderTitle(spec Spec) string {
 
 // firstHolder is the name of an older resource, not being deleted, of
 // the same library and title -- in any case, as Plex's titles are matched
-// -- and item type, or "".
+// -- and item type, or "". Neither a declaration for everyone nor, when
+// this one is a smart collection of its members, another such holds a
+// title.
 func firstHolder(u *unstructured.Unstructured, spec Spec, all []*unstructured.Unstructured) string {
 	for _, o := range all {
 		if o.GetName() == u.GetName() {
@@ -405,6 +407,17 @@ func firstHolder(u *unstructured.Unstructured, spec Spec, all []*unstructured.Un
 			continue
 		}
 		if strings.EqualFold(title, spec.Title) {
+			// Two smart collections of members of one title stay apart
+			// (each is its filter), and a declaration for everyone is
+			// never a collection in Plex, so holds no title.
+			if other, err := SpecOf(o); err == nil {
+				if other.Recommended != nil && other.Recommended.Everyone {
+					continue
+				}
+				if spec.smartOfMembers() && other.smartOfMembers() {
+					continue
+				}
+			}
 			return o.GetName()
 		}
 	}
@@ -426,11 +439,12 @@ func (c *Controller) applyFinalizers(ctx context.Context, u *unstructured.Unstru
 
 // writeStatus applies the whole status cluster-plex owns. A refusal keeps
 // what the last sync learned of Plex's collection: its content, item
-// count and missing members.
+// count and missing members, unless the collection was withdrawn: it
+// holds none.
 func (c *Controller) writeStatus(ctx context.Context, u *unstructured.Unstructured, out Outcome, prevCond map[string]any) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	healthy := Healthy(out.Reason)
-	if !healthy && out.Reason != ReasonImageUnavailable && out.Content == "" && out.ItemCount == 0 {
+	if !healthy && !out.Withdrawn && out.Reason != ReasonImageUnavailable && out.Content == "" && out.ItemCount == 0 {
 		out.Content, _, _ = unstructured.NestedString(u.Object, "status", "content")
 		n, _, _ := unstructured.NestedInt64(u.Object, "status", "itemCount")
 		out.ItemCount = int(n)

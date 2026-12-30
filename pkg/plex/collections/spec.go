@@ -40,6 +40,49 @@ type Spec struct {
 	Visibility    *Visibility `json:"visibility,omitempty"`
 	// Labels are the Plex labels the collection carries.
 	Labels []string `json:"labels,omitempty"`
+	// Topics say what the collection is about: each is a label
+	// Clustarr-topic-<slug> on the collection (TopicLabel), which an
+	// account avoiding the topic is shown none of.
+	Topics []string `json:"topics,omitempty"`
+	// Recommended is the part of spec.recommended cluster-plex reads.
+	Recommended *Recommended `json:"recommended,omitempty"`
+}
+
+// Smart keeps listed members in Plex as a smart collection of them: its
+// filter names exactly their items' GUIDs, so two collections of one title
+// stay apart (a normal collection is its title). Unwatched adds "not
+// watched" for whoever looks.
+type Smart struct {
+	Unwatched bool `json:"unwatched,omitempty"`
+}
+
+// Recommended is the part of spec.recommended cluster-plex reads: a
+// declaration for everyone is never a collection in Plex, and Smart asks
+// for the collection to be a smart one of its members.
+type Recommended struct {
+	Everyone bool   `json:"everyone,omitempty"`
+	Smart    *Smart `json:"smart,omitempty"`
+}
+
+// SmartMembers is the form rule: members.smart if set, else
+// recommended.smart of a recommended spec, else nil. Non-nil means the
+// collection is a smart collection of its members' GUIDs. A recommended
+// spec's members are written in another apply than its form, so the form
+// is read from either, and a collection is never a normal one in between.
+func (s Spec) SmartMembers() *Smart {
+	if s.Members != nil && s.Members.Smart != nil {
+		return s.Members.Smart
+	}
+	if s.Recommended != nil {
+		return s.Recommended.Smart
+	}
+	return nil
+}
+
+// smartOfMembers says the collection is kept as a smart collection of its
+// members: a filter or a TMDB collection is its own form and wins.
+func (s Spec) smartOfMembers() bool {
+	return s.Filter == nil && s.TMDBCollection == nil && s.SmartMembers() != nil
 }
 
 // Filter is a smart collection's filter: the top level's match (all or
@@ -71,9 +114,11 @@ type Sort struct {
 	Descending bool   `json:"descending,omitempty"`
 }
 
-// Members are a normal collection's items.
+// Members are a normal collection's items, or a smart one's.
 type Members struct {
 	Items []Member `json:"items"`
+	// Smart keeps the members in Plex as a smart collection of them.
+	Smart *Smart `json:"smart,omitempty"`
 }
 
 // Member is a clustarr Movie or Series by name, in the resource's
@@ -119,4 +164,12 @@ func SpecOf(u *unstructured.Unstructured) (Spec, error) {
 		return Spec{}, fmt.Errorf("PlexCollection %s/%s: spec: %w", u.GetNamespace(), u.GetName(), err)
 	}
 	return s, nil
+}
+
+// memberItems are the members the spec lists.
+func (s Spec) memberItems() []Member {
+	if s.Members == nil {
+		return nil
+	}
+	return s.Members.Items
 }
