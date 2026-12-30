@@ -911,7 +911,7 @@ func TestAnAccountIsShownWhatItsShareAllows(t *testing.T) {
 		r.cloud.body = fixture
 		assert.Equal(t, []string{bluey, blueyMovie, blueyMinis, blueMountain}, ask(t, r, askedForBluey, memberToken))
 		assert.Empty(t, r.cloud.paged())
-		assert.Zero(t, r.withheld(t, plexsearch.WithheldRating)+r.withheld(t, plexsearch.WithheldUnrated)+r.withheld(t, plexsearch.WithheldLabel))
+		assert.Zero(t, r.withheld(t, plexsearch.WithheldRating)+r.withheld(t, plexsearch.WithheldUnrated)+r.withheld(t, plexsearch.WithheldUnread)+r.withheld(t, plexsearch.WithheldLabel))
 	})
 
 	t.Run("a share's own filter holds for its kind of title alone", func(t *testing.T) {
@@ -927,6 +927,18 @@ func TestAnAccountIsShownWhatItsShareAllows(t *testing.T) {
 		// film with no rating is shown, as the library's own would be.
 		r.cloud.set(func() { r.cloud.body = fixture })
 		assert.Equal(t, []string{bluey, blueyMovie, blueyMinis, blueMountain}, ask(t, r, askedForBluey, teenToken))
+	})
+
+	t.Run("under ratings left out, a title whose rating the cloud does not give is not shown", func(t *testing.T) {
+		// The film may be rated R: a rating that is not known is not the
+		// same as no rating. The shows, which this share does not limit,
+		// are shown, and their pages are not asked.
+		r := newRig(t, false)
+		r.cloud.body = fixture
+		r.cloud.pageStatus = http.StatusUnauthorized
+		assert.Equal(t, []string{bluey, blueyMinis, blueMountain}, ask(t, r, askedForBluey, teenToken))
+		assert.Equal(t, []string{"6762b9c5a837f69ad3438f79"}, r.cloud.paged())
+		assert.EqualValues(t, 1, r.withheld(t, plexsearch.WithheldUnread))
 	})
 
 	t.Run("a share that shows only what carries a label gains no title of that kind", func(t *testing.T) {
@@ -976,7 +988,9 @@ func TestATitlesRatingIsKept(t *testing.T) {
 // A rating that cannot be read withholds the title: a search is never
 // answered with a title that may be one the account is not to be shown, and
 // never fails for it. The cloud's page is believed only when it is that
-// title's.
+// title's. A failure is not kept, so the next search asks again; a page the
+// cloud gives to an account alone (401, as it answers for the titles it has
+// no public page of) is not asked for again within the hour.
 func TestARatingThatCannotBeReadWithholdsTheTitle(t *testing.T) {
 	fixture, err := os.ReadFile("testdata/cloud-bluey.json")
 	require.NoError(t, err)
@@ -994,6 +1008,9 @@ func TestARatingThatCannotBeReadWithholdsTheTitle(t *testing.T) {
 			r.cloud.body = fixture
 			r.plex.listed = []string{blueyMinis}
 			set(r.cloud)
+			now := time.Now()
+			var mu sync.Mutex
+			r.search.SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
 			ask := func() []string {
 				resp, claimed := r.search.Divert(context.Background(), search(askedForBluey, map[string]string{"X-Plex-Token": kidToken}))
 				require.True(t, claimed)
@@ -1007,10 +1024,20 @@ func TestARatingThatCannotBeReadWithholdsTheTitle(t *testing.T) {
 				want = []string{blueyMinis, bluey}
 			}
 			assert.Equal(t, want, ask(), "Plex's own answer, and nothing whose rating was not read")
-			assert.Positive(t, r.withheld(t, plexsearch.WithheldUnrated))
+			assert.Positive(t, r.withheld(t, plexsearch.WithheldUnread))
+			assert.Zero(t, r.withheld(t, plexsearch.WithheldUnrated)+r.withheld(t, plexsearch.WithheldRating))
 
-			// What could not be read is not kept: the next search asks again.
 			r.cloud.set(func() { r.cloud.pageStatus, r.cloud.pageBody = 0, nil })
+			if name == "the cloud refuses the page" {
+				// A refusal is the cloud's answer, kept an hour.
+				asked := len(r.cloud.paged())
+				assert.Equal(t, want, ask())
+				assert.Len(t, r.cloud.paged(), asked, "no page is asked for again")
+				mu.Lock()
+				now = now.Add(plexsearch.UnratedFor + time.Second)
+				mu.Unlock()
+			}
+			// What could not be read is not kept: the next search asks again.
 			assert.Equal(t, []string{blueyMinis, bluey}, ask())
 		})
 	}

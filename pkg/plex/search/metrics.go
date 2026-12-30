@@ -27,7 +27,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		}),
 		withheld: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "clusterplex_search_titles_withheld_total",
-			Help: "Titles of Plex's cloud catalogue the library lacks that were not added because the account's share does not show them, by reason (rating: a content rating the share does not allow; unrated: the share allows only some ratings and the title has none, or it could not be read; label: the share shows only what carries a label)",
+			Help: "Titles of Plex's cloud catalogue the library lacks that were not added because the account's share does not show them, by reason (rating: a content rating the share does not allow; unrated: the share allows only some ratings and the title has none; unread: the title's rating was not given, the cloud keeping its page for an account or not answering; label: the share shows only what carries a label)",
 		}, []string{"reason"}),
 	}
 	if reg != nil {

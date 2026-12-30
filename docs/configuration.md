@@ -1058,13 +1058,16 @@ share's filters (`settings.filterAll`, `filterMovies`, `filterTelevision`),
 and plex.tv writes a restriction profile there as the content ratings it
 allows: the Younger Kid profile reads `contentRating=G,TV-G,TV-Y,...` with
 those ratings' equivalents abroad, for films and for shows. The cloud's
-search does not say a title's rating; its page of one title does, to
-anyone (`GET /library/metadata/{id}` with no token and no parameter). So
-for an account whose share names ratings, the proxy reads the rating of
-each of the cloud's titles there, all at once and within the same 2 s, and
-keeps it a day (an hour for a title with none). It then adds a title only
-when the share's filter for its kind allows it, by the rule Plex holds the
-library's own titles to:
+search does not say a title's rating; its page of one title does
+(`GET /library/metadata/{id}` with no token and no parameter). The cloud
+gives that page to anyone for the titles it has a public page of, the
+better known ones, and answers 401 for the rest: 75 of 95 titles over ten
+searches were given on 2026-12-30. So for an account whose share names
+ratings, the proxy reads the rating of each of the cloud's titles there,
+all at once and within the same 2 s, and keeps it a day (an hour for a
+title with none, or one the cloud would not give). It then adds a title
+only when the share's filter for its kind allows it, by the rule Plex holds
+the library's own titles to:
 
 - under a list of allowed ratings (`contentRating=`), a title with another
   rating, or with none, is not added (on the owner's server Plex showed the
@@ -1074,11 +1077,16 @@ library's own titles to:
 - a share that shows only what carries a label (`label=`) gains no title of
   that kind: no title outside the library has a label. Labels left out
   (`label!=`) limit nothing here;
-- a rating that could not be read is no rating: the title is not added, and
-  is asked about again at the next search.
+- a rating that was not given is not a title with none: the title is not
+  added, whichever way the share names ratings. One the cloud keeps for an
+  account is asked about again after an hour, and one it failed to answer
+  for at the next search. No token is sent to get one: the proxy holds only
+  the caller's and the server's own, and neither is the cloud's to see for
+  a search.
 
 `clusterplex_search_titles_withheld_total{reason}` counts the titles the
-library lacks that were not added for it: `rating`, `unrated`, `label`.
+library lacks that were not added for it: `rating`, `unrated`, `unread`
+(the rating was not given), `label`.
 
 The proxy asks Plex the search as it came and, at the same time, the cloud
 the same words (`limit=10`, within 2 s, kept one minute per words, types

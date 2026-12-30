@@ -32,11 +32,14 @@
 // content rating settings for a managed user"). plex.tv writes a share's
 // limits, a restriction profile's among them, as the content ratings it
 // allows or leaves out; the cloud's search does not say a title's rating,
-// but its page of one title does, to anyone (GET /library/metadata/{id}
-// with no token and no parameter: a parameter, or a second id, is answered
-// 401). So for an account with such a limit each title's rating is read
-// there and kept, and a title whose rating the share does not allow, or
-// whose rating could not be read, is not added.
+// but its page of one title does (GET /library/metadata/{id} with no token
+// and no parameter: a parameter, or a second id, is answered 401). The
+// cloud gives that page to anyone for the titles it has a public page of,
+// the better known ones, and answers 401 for the rest (75 of 95 titles
+// over ten searches were given, 2026-12-30). So for an account with such a
+// limit each title's rating is read there and kept, and a title whose
+// rating the share does not allow, or whose rating was not given, is not
+// added.
 package search
 
 import (
@@ -158,8 +161,12 @@ const (
 	// content rating.
 	WithheldRating = "rating"
 	// WithheldUnrated: the share allows only some ratings and the title
-	// has none, or its rating could not be read.
+	// has none.
 	WithheldUnrated = "unrated"
+	// WithheldUnread: the share holds titles to a rating and this one's
+	// was not given: the cloud gives its page to an account alone, or did
+	// not answer.
+	WithheldUnread = "unread"
 	// WithheldLabel: the share shows only what carries a label, and no
 	// title outside the library carries one.
 	WithheldLabel = "label"
@@ -236,9 +243,12 @@ type title struct {
 }
 
 // rated is a title's content rating as the cloud gave it; empty is none.
+// refused is a title whose page the cloud gives to an account alone: its
+// rating is not known.
 type rated struct {
-	at     time.Time
-	rating string
+	at      time.Time
+	rating  string
+	refused bool
 }
 
 type cached struct {
@@ -456,7 +466,7 @@ func (s *Search) rate(ctx context.Context, account plexaccounts.Account, titles 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			rating, err := s.askRating(ctx, t.key)
+			rating, refused, err := s.askRating(ctx, t.key)
 			if err != nil {
 				once.Do(func() { failed = err })
 				return
@@ -465,7 +475,7 @@ func (s *Search) rate(ctx context.Context, account plexaccounts.Account, titles 
 			if len(s.ratings) >= ratingSize {
 				clear(s.ratings)
 			}
-			s.ratings[t.key] = rated{at: s.now(), rating: rating}
+			s.ratings[t.key] = rated{at: s.now(), rating: rating, refused: refused}
 			s.mu.Unlock()
 		}()
 	}
@@ -476,27 +486,28 @@ func (s *Search) rate(ctx context.Context, account plexaccounts.Account, titles 
 	}
 }
 
-// ratingKept is the content rating kept for the cloud's title key; false
-// when none is, or the one kept is old. The caller holds s.mu.
-func (s *Search) ratingKept(key string) (string, bool) {
+// ratingKept is what is kept of the content rating of the cloud's title
+// key; false when nothing is, or what is kept is old. The caller holds
+// s.mu.
+func (s *Search) ratingKept(key string) (rated, bool) {
 	r, ok := s.ratings[key]
 	switch {
 	case !ok:
-		return "", false
-	case r.rating == "":
-		return "", s.now().Sub(r.at) < unratedFor
+		return rated{}, false
+	case r.refused || r.rating == "":
+		return r, s.now().Sub(r.at) < unratedFor
 	}
-	return r.rating, s.now().Sub(r.at) < ratingFor
+	return r, s.now().Sub(r.at) < ratingFor
 }
 
 // askRating asks the cloud for the content rating of its title key: empty
 // when the title has none. Nothing goes with the question: with a token it
 // would be the account's own page, and with any parameter the cloud wants
 // a token.
-func (s *Search) askRating(ctx context.Context, key string) (string, error) {
+func (s *Search) askRating(ctx context.Context, key string) (rating string, refused bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.Cloud+metadataPath+url.PathEscape(key), nil)
 	if err != nil {
-		return "", errCloudRequest
+		return "", false, errCloudRequest
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.cfg.CloudClient.Do(req)
@@ -505,17 +516,19 @@ func (s *Search) askRating(ctx context.Context, key string) (string, error) {
 		if errors.As(err, &asked) {
 			err = asked.Err
 		}
-		return "", err
+		return "", false, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, titleBody+1))
 	switch {
 	case err != nil:
-		return "", err
+		return "", false, err
+	case resp.StatusCode == http.StatusUnauthorized:
+		return "", true, nil
 	case resp.StatusCode != http.StatusOK:
-		return "", fmt.Errorf("%w: status %d", errCloudAnswer, resp.StatusCode)
+		return "", false, fmt.Errorf("%w: status %d", errCloudAnswer, resp.StatusCode)
 	case len(body) > titleBody:
-		return "", fmt.Errorf("%w: longer than %d bytes", errCloudAnswer, titleBody)
+		return "", false, fmt.Errorf("%w: longer than %d bytes", errCloudAnswer, titleBody)
 	}
 	var doc struct {
 		MediaContainer *struct {
@@ -526,9 +539,9 @@ func (s *Search) askRating(ctx context.Context, key string) (string, error) {
 		} `json:"MediaContainer"`
 	}
 	if json.Unmarshal(body, &doc) != nil || doc.MediaContainer == nil || len(doc.MediaContainer.Metadata) != 1 || doc.MediaContainer.Metadata[0].RatingKey != key {
-		return "", fmt.Errorf("%w: not the title's page", errCloudAnswer)
+		return "", false, fmt.Errorf("%w: not the title's page", errCloudAnswer)
 	}
-	return strings.TrimSpace(doc.MediaContainer.Metadata[0].ContentRating), nil
+	return strings.TrimSpace(doc.MediaContainer.Metadata[0].ContentRating), false, nil
 }
 
 // shown reports whether account may be shown the cloud's title t, and why
@@ -542,14 +555,14 @@ func (s *Search) shown(account plexaccounts.Account, t title) (bool, string) {
 		return true, ""
 	}
 	s.mu.Lock()
-	rating, kept := s.ratingKept(t.key)
+	r, kept := s.ratingKept(t.key)
 	s.mu.Unlock()
 	switch {
-	case !kept:
-		return false, WithheldUnrated
-	case l.Allows(rating):
+	case !kept || r.refused:
+		return false, WithheldUnread
+	case l.Allows(r.rating):
 		return true, ""
-	case rating == "":
+	case r.rating == "":
 		return false, WithheldUnrated
 	}
 	return false, WithheldRating

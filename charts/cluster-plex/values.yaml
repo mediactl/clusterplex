@@ -309,7 +309,9 @@ plex:
     # reads each title's rating from the cloud's page of it (no token; kept
     # a day) and adds only a title whose rating the share allows; under a
     # list of allowed ratings a title with no rating is not added, as Plex
-    # shows such an account no title of the library's without one
+    # shows such an account no title of the library's without one. The
+    # cloud gives that page without a token for the better known titles
+    # alone: a title whose rating it does not give is not added
     # (clusterplex_search_titles_withheld_total: reason).
     accounts: "managed"
   # A Secret holding a plex.tv claim code (https://plex.tv/claim) under
