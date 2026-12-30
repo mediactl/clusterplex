@@ -618,7 +618,13 @@ postgres:
   # leaves the shim's own 128.
   statementCache: ""
   # The password is read from a Secret rather than set here, so it stays out of
-  # values and out of the rendered manifests.
+  # values and out of the rendered manifests. The pod has the key twice: as
+  # a variable, and mounted as a file the manager and the shim read for every
+  # connection they open, so a role whose password is rotated is followed
+  # with no restart of the pod or of Plex (the shim from plex-postgresql
+  # v1.3.17-clusterplex.64). The server takes a new password before the
+  # kubelet has rewritten the file, by a minute and a half as measured: the
+  # connections that are open stay, and one opened in between is refused.
   passwordSecret:
     name: ""
     key: password

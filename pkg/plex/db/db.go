@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,14 @@ type Config struct {
 	Database string
 	User     string
 	Password string
+	// PasswordFile names a file that holds the password: the Secret's key,
+	// mounted, which the kubelet rewrites when the Secret changes. With
+	// one, the password is read from it each time a connection is opened
+	// (CurrentPassword), here and by the shim (PLEX_PG_PASSWORD_FILE), so
+	// a role whose password is rotated is followed with no restart of
+	// this process or of Plex. Password, which the environment gave when
+	// the process started, stands while the file is absent or empty.
+	PasswordFile string
 	// Schema is the PostgreSQL schema holding Plex's tables. It is required,
 	// not a convenience: the shim interpolates it into
 	// "SET search_path TO <schema>, public" whatever it holds, so leaving it
@@ -90,7 +99,36 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// DSN renders a libpq connection string.
+// CurrentPassword is the password to open a connection with now: what
+// PasswordFile holds, without the line ending a hand-written file ends in,
+// and Password with no such file or while it is absent or empty. A
+// PostgreSQL session is asked for its password once, when it starts, so only
+// a connection being opened needs the answer.
+func (c Config) CurrentPassword() string {
+	if c.PasswordFile == "" {
+		return c.Password
+	}
+	b, err := os.ReadFile(c.PasswordFile)
+	if err != nil {
+		return c.Password
+	}
+	if held := strings.TrimRight(string(b), "\r\n"); held != "" {
+		return held
+	}
+	return c.Password
+}
+
+// quoteValue writes v as a connection string takes any value: in single
+// quotes, a backslash before each backslash and single quote in it. Bare, a
+// value ends at its first space and a backslash in it escapes what follows,
+// which a generated password may hold.
+func quoteValue(v string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'"
+}
+
+// DSN renders a libpq connection string, with the password as it stands
+// now (CurrentPassword): render it when a connection is to be opened, not
+// once for the life of the process.
 func (c Config) DSN() string {
 	sslMode := c.SSLMode
 	if sslMode == "" {
@@ -103,8 +141,8 @@ func (c Config) DSN() string {
 		"user=" + c.User,
 		"sslmode=" + sslMode,
 	}
-	if c.Password != "" {
-		parts = append(parts, "password="+c.Password)
+	if password := c.CurrentPassword(); password != "" {
+		parts = append(parts, "password="+quoteValue(password))
 	}
 	if c.Schema != "" {
 		parts = append(parts, "search_path="+c.Schema)

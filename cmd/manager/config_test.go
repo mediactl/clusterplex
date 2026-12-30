@@ -415,6 +415,7 @@ func TestPostgresSettingsComeFromTheEnvironmentLikeEverythingElse(t *testing.T) 
 	podIdentity(t)
 	t.Setenv("CLUSTERPLEX_POSTGRES_HOST", "db.media.svc")
 	t.Setenv("CLUSTERPLEX_POSTGRES_PASSWORD", "s3cret")
+	t.Setenv("CLUSTERPLEX_POSTGRES_PASSWORD_FILE", " /var/run/secrets/clusterplex/postgres/password\n")
 	t.Setenv("CLUSTERPLEX_POSTGRES_DATABASE", "plexlib")
 
 	c, err := loadConfig(nil)
@@ -423,6 +424,7 @@ func TestPostgresSettingsComeFromTheEnvironmentLikeEverythingElse(t *testing.T) 
 	assert.Equal(t, "db.media.svc", c.Postgres.Host)
 	assert.Equal(t, "plexlib", c.Postgres.Database)
 	assert.Equal(t, "s3cret", c.Postgres.Password)
+	assert.Equal(t, "/var/run/secrets/clusterplex/postgres/password", c.Postgres.PasswordFile)
 }
 
 // The link is link-local and invisible outside the pod, but it still has to

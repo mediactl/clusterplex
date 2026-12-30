@@ -280,6 +280,7 @@ func newFlagSet(lo *logging.Options) *pflag.FlagSet {
 	fs.String("postgres-database", "plex", "name of the shared Plex library database")
 	fs.String("postgres-user", "plex", "user for the shared Plex library database")
 	fs.String("postgres-password", "", "password for the shared Plex library database")
+	fs.String("postgres-password-file", "", "a file that holds that password, read each time a connection is opened by the manager and by the shim (PLEX_PG_PASSWORD_FILE): a mounted Secret's key, so a rotated password is followed with no restart; postgres-password stands while it is absent or empty")
 	fs.String("postgres-schema", "plex", "schema holding Plex's tables; required, because the shim always interpolates it into search_path")
 	fs.Int("postgres-pool-size", 50, "connections the shim keeps open to the library database")
 	fs.Int("postgres-pool-max", 100, "most connections the shim will open; the database max_connections must cover this times the pod count")
@@ -386,6 +387,7 @@ func loadConfig(args []string) (Config, error) {
 			Database:       v.GetString("postgres-database"),
 			User:           v.GetString("postgres-user"),
 			Password:       v.GetString("postgres-password"),
+			PasswordFile:   strings.TrimSpace(v.GetString("postgres-password-file")),
 			Schema:         v.GetString("postgres-schema"),
 			PoolSize:       v.GetInt("postgres-pool-size"),
 			PoolMax:        v.GetInt("postgres-pool-max"),

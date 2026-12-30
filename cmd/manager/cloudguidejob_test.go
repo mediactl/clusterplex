@@ -46,6 +46,7 @@ func holderPod() *corev1.Pod {
 					{Name: "CLUSTERPLEX_POSTGRES_PASSWORD", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
 						LocalObjectReference: corev1.LocalObjectReference{Name: "plex-db-app"}, Key: "password",
 					}}},
+					{Name: "CLUSTERPLEX_POSTGRES_PASSWORD_FILE", Value: "/var/run/secrets/clusterplex/postgres/password"},
 					{Name: "CLUSTERPLEX_LEASE_NAME", Value: "cluster-plex-plextv"},
 					{Name: "PLEX_CLAIM", Value: "claim-secret"},
 					{Name: "GOMEMLIMIT", Value: "900MiB"},
@@ -96,7 +97,7 @@ func TestABuildJobIsTheHoldersImageWithTheDatabaseAlone(t *testing.T) {
 		names = append(names, e.Name)
 	}
 	assert.Equal(t, []string{"CLUSTERPLEX_POSTGRES_HOST", "CLUSTERPLEX_POSTGRES_PASSWORD", "GOMEMLIMIT"}, names,
-		"the database's settings and the build's own memory limit; no lease, claim or Plex setting")
+		"the database's settings and the build's own memory limit; no lease, claim or Plex setting, and not the password's file, which this pod does not mount")
 	assert.Equal(t, "plex-db-app", c.Env[1].ValueFrom.SecretKeyRef.Name, "the password stays a Secret reference")
 	assert.Equal(t, strconv.FormatInt((3<<30)/10*9, 10), c.Env[2].Value, "90% of the memory limit")
 	assert.True(t, *c.SecurityContext.ReadOnlyRootFilesystem)

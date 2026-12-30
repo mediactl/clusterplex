@@ -89,6 +89,12 @@ spec:
                 secretKeyRef:
                   name: plex-postgres
                   key: password
+            # The same key as a file (the postgres-password volume), which
+            # the kubelet rewrites when the Secret changes: the manager and
+            # the shim read it for every connection they open, so a rotated
+            # password needs no restart of the pod or of Plex.
+            - name: CLUSTERPLEX_POSTGRES_PASSWORD_FILE
+              value: /var/run/secrets/clusterplex/postgres/password
             # A plex.tv claim code (https://plex.tv/claim) claims or
             # re-claims the server at the next start: create Secret
             # plex-claim with it under "claim" and restart the pods within
@@ -160,7 +166,17 @@ spec:
             - name: config
               mountPath: /etc/clusterplex
               readOnly: true
+            # The whole directory, never a subPath: a subPath mount is not
+            # rewritten when the Secret changes.
+            - name: postgres-password
+              mountPath: /var/run/secrets/clusterplex/postgres
+              readOnly: true
       volumes:
+        - name: postgres-password
+          secret:
+            secretName: plex-postgres
+            items:
+              - {key: password, path: password}
         - name: config
           configMap:
             name: clusterplex-config

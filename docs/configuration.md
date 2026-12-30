@@ -802,6 +802,45 @@ What stays in the manager with the switch on: the tables in `clusterplex`
 staging schemas are made where they are first used, and Plex runs its own
 migrations in its own schema.
 
+### A rotated password
+
+The role's password reaches a Plex pod twice: as `CLUSTERPLEX_POSTGRES_PASSWORD`,
+a variable read when the manager starts, and as a file, the same Secret key
+mounted at `/var/run/secrets/clusterplex/postgres/password`
+(`--postgres-password-file`, `CLUSTERPLEX_POSTGRES_PASSWORD_FILE`). The
+kubelet rewrites the file when the Secret changes; nothing rewrites a
+variable. So everything in the pod that opens a connection reads the file as
+it opens one:
+
+- **The manager** reads it for each connection of its pool and for each
+  connection it opens by itself (the schema's start, a guide build).
+- **Plex** reads it through the shim, which the supervisor hands the path as
+  `PLEX_PG_PASSWORD_FILE` (plex-postgresql v1.3.17-clusterplex.64 and later;
+  an older shim ignores the variable and keeps the password it started
+  with). A PostgreSQL session is asked for its password once, so the
+  sessions Plex holds stay as they are, and each one it opens later, after
+  the idle parker closed it or the server went away, takes the file's
+  password. Plex is not restarted and no stream is cut.
+
+The variable stands while the file is absent or empty, which is the whole
+story for a Secret nobody rotates.
+
+**The order, and what it costs.** With CloudNativePG the server takes the
+new password within a second of the Secret changing, and the kubelet
+rewrites the file a minute or so after that (measured: 86 s and 89 s on a
+node with the default sync period). A connection opened in between is
+refused. The sessions already open are not touched by a rotation, so a
+steady pod notices nothing; a pod that must open connections in that
+window (a failover of the database at the same moment, a pool growing under
+load) fails those requests until the file changes, and three missed health
+checks in a row restart Plex in place, as they do for any other outage of
+the database. Nothing reads the old password again afterwards.
+
+**What does not follow.** The proxy and the transcode pools hold no
+database password. The library connection of a pod that reads clustarr's
+store directly (`plex.clustarr.library.secretName`, only while the library is not
+posted) is opened from a variable and needs a restart.
+
 ## Provisioning libraries and following clustarr
 
 The manager can set up Plex's metadata agents and libraries itself, so that

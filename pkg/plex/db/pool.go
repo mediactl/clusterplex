@@ -22,7 +22,18 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	pool, err := pgxpool.New(ctx, cfg.DSN())
+	pc, err := pgxpool.ParseConfig(cfg.DSN())
+	if err != nil {
+		return nil, fmt.Errorf("connect to %s: %w", cfg, err)
+	}
+	// The pool opens connections for as long as the process runs, and the
+	// role's password may be rotated under it: each is opened with the
+	// password as it stands then.
+	pc.BeforeConnect = func(_ context.Context, cc *pgx.ConnConfig) error {
+		cc.Password = cfg.CurrentPassword()
+		return nil
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, pc)
 	if err != nil {
 		return nil, fmt.Errorf("connect to %s: %w", cfg, err)
 	}

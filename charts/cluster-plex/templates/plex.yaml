@@ -154,6 +154,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "cluster-plex.tpl" (list (required "postgres.passwordSecret.name is required" .Values.postgres.passwordSecret.name) $) }}
                   key: {{ .Values.postgres.passwordSecret.key }}
+            # The same key as a file (the postgres-password volume), which
+            # the kubelet rewrites when the Secret changes: the manager and
+            # the shim read it for every connection they open, so a rotated
+            # password needs no restart of the pod or of Plex. The variable
+            # above is what the Secret held when the container started.
+            - name: CLUSTERPLEX_POSTGRES_PASSWORD_FILE
+              value: /var/run/secrets/clusterplex/postgres/password
             {{- with .Values.plex.clustarr.library.secretName }}
             # clustarr's library store, where its MediaFiles and Episodes
             # are rows (clustarr ADR-0024).
@@ -222,7 +229,15 @@ spec:
               mountPath: /transcode
             - {name: plex-media, mountPath: /media{{ if .Values.storage.media.readOnly }}, readOnly: true{{ end }}{{ with .Values.storage.media.subPath }}, subPath: {{ . | quote }}{{ end }}}
             - {name: config, mountPath: /etc/clusterplex, readOnly: true}
+            # The whole directory, never a subPath: a subPath mount is not
+            # rewritten when the Secret changes.
+            - {name: postgres-password, mountPath: /var/run/secrets/clusterplex/postgres, readOnly: true}
       volumes:
+        - name: postgres-password
+          secret:
+            secretName: {{ include "cluster-plex.tpl" (list (required "postgres.passwordSecret.name is required" .Values.postgres.passwordSecret.name) $) }}
+            items:
+              - {key: {{ .Values.postgres.passwordSecret.key }}, path: password}
         - name: plex-config
           persistentVolumeClaim:
             claimName: {{ include "cluster-plex.fullname" . }}-config

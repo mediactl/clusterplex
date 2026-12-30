@@ -920,6 +920,24 @@ hermetic. The nftables blocklist is only covered by `make test-netns`.
     trim nothing to take, so a trim log quiet for hours is not a stopped
     trim. `plex.goGC` and `postgres.statementCache` are set in talos's
     values but inert: the chart talos carries (0.4.1) has neither.
+- **The database password is read where a connection is opened, never
+  kept** (2026-12-30; owner: "Do this", of the shim reading the file). The
+  Secret's key is mounted beside the variable
+  (`/var/run/secrets/clusterplex/postgres/password`,
+  `CLUSTERPLEX_POSTGRES_PASSWORD_FILE`), and `db.Config.CurrentPassword`
+  reads it each time: the pool through pgx's `BeforeConnect`, every other
+  connect through `Config.DSN()`, Plex through the shim
+  (`PLEX_PG_PASSWORD_FILE` in `pgEnv`, plex-postgresql .64). So `DSN()` is
+  rendered when a connection is to be opened, not once into a field, and a
+  new consumer of the password takes the `Config`, not a string. Mount the
+  Secret whole, never with `subPath`: the kubelet never rewrites a
+  `subPath` file (`test/manifests/postgres_password_test.go`). The server
+  takes a new password about 90 s before the file changes (CloudNativePG at
+  once, the kubelet at its sync period), and the connections opened in
+  that window are refused: held sessions are untouched, so this shows only
+  when a rotation meets a failover or a growing pool. A password goes into
+  a connection string quoted (`quoteValue`; the shim's `conninfo_value`):
+  bare, a space ends it and a backslash escapes what follows.
 
 ## Conventions
 

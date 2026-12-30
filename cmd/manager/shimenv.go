@@ -129,6 +129,14 @@ func pgEnv(cfg Config) []string {
 	if n := cfg.Postgres.StatementCache; n > 0 {
 		env = append(env, "PLEX_PG_STMT_CACHE_SIZE="+strconv.Itoa(n))
 	}
+	// Plex's environment is what it was started with for as long as it
+	// runs, and a restart ends every stream. With the password's file the
+	// shim reads it for each connection it opens instead (plex-postgresql
+	// from v1.3.17-clusterplex.64; an older shim does not know the
+	// variable and goes on with PLEX_PG_PASSWORD).
+	if cfg.Postgres.PasswordFile != "" {
+		env = append(env, "PLEX_PG_PASSWORD_FILE="+cfg.Postgres.PasswordFile)
+	}
 	return env
 }
 

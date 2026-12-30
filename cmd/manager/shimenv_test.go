@@ -33,6 +33,23 @@ func TestShimEnvPreloadsTheInterposerAndPassesTheSameDatabase(t *testing.T) {
 	assert.Contains(t, env, "PLEX_PG_PASSWORD=s3cret")
 }
 
+// Plex's environment is fixed when it starts, and restarting it ends every
+// stream: the shim is told where the password's file is, and reads it for
+// each connection it opens. With no file configured the variable is not set
+// at all, so a shim finds nothing to read.
+func TestShimEnvNamesThePasswordsFileOnlyWhenThereIsOne(t *testing.T) {
+	with := pgConfig()
+	with.PasswordFile = "/var/run/secrets/clusterplex/postgres/password"
+	env := shimEnv(nil, Config{ShimLibrary: "/lib/shim.so", Postgres: with})
+	assert.Contains(t, env, "PLEX_PG_PASSWORD_FILE=/var/run/secrets/clusterplex/postgres/password")
+	assert.Contains(t, env, "PLEX_PG_PASSWORD=s3cret", "the password it started with stands while the file holds none")
+	assert.Contains(t, pgEnv(Config{Postgres: with}), "PLEX_PG_PASSWORD_FILE=/var/run/secrets/clusterplex/postgres/password")
+
+	for _, v := range shimEnv(nil, Config{ShimLibrary: "/lib/shim.so", Postgres: pgConfig()}) {
+		assert.NotContains(t, v, "PLEX_PG_PASSWORD_FILE")
+	}
+}
+
 func TestShimEnvAlwaysPassesASchema(t *testing.T) {
 	// The shim builds "SET search_path TO <schema>, public" unconditionally, so
 	// an absent schema is not a fallback to the default search path: it sends

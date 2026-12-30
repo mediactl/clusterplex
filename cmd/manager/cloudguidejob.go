@@ -155,7 +155,11 @@ func renderCloudJob(own *corev1.Pod, spec cloudGuideJobSpec, dvr, stamp string) 
 	}
 	var env []corev1.EnvVar
 	for _, e := range plex.Env {
-		if strings.HasPrefix(e.Name, envPrefix+"_POSTGRES_") {
+		// Not the password's file: this pod mounts none. Its password is
+		// the Secret reference beside it, which is resolved when the
+		// build's container starts, so a build started after a rotation
+		// has the new one, and a build connects once.
+		if strings.HasPrefix(e.Name, envPrefix+"_POSTGRES_") && e.Name != envPrefix+"_POSTGRES_PASSWORD_FILE" {
 			env = append(env, e)
 		}
 	}
