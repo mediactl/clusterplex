@@ -313,8 +313,14 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 		// own recorded one is deleted, never a same-title one it did not
 		// make; a title another normal resource holds is that resource's
 		// (firstHolder), and nothing is made under it.
+		//
+		// This read of the recorded collection is the sync's one: find is
+		// given no ratingKey here, and would read it again. (It was, for
+		// every normal collection of members at every sync.)
 		c, err := s.PMS.Collection(ctx, prev.RatingKey)
 		switch {
+		case err != nil && !errors.Is(err, api.ErrNotFound):
+			return err
 		case err == nil && c.Subtype == spec.ItemType && c.Smart:
 			// Every normal rule decides as if none were recorded, and the
 			// recorded one is deleted only when they let a collection be
@@ -328,10 +334,14 @@ func (s *Syncer) sync(ctx context.Context, namespace string, spec Spec, prev Pre
 			if err := reform(prev.RatingKey, "smart"); err != nil {
 				return err
 			}
-		case err != nil && !errors.Is(err, api.ErrNotFound):
-			return err
+		case err == nil && c.Subtype == spec.ItemType:
+			// The recorded collection, a normal one: the resource's, as
+			// find answers it.
+			col = &c
 		default:
-			if col, adopted, err = s.find(ctx, section.Key, spec, prev.RatingKey, prev.HeldByOthers, ""); err != nil {
+			// Deleted in Plex, or the key names something else now: one of
+			// the title, as find looks for it past a recorded key.
+			if col, adopted, err = s.find(ctx, section.Key, spec, "", prev.HeldByOthers, ""); err != nil {
 				return err
 			}
 		}

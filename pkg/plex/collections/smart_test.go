@@ -625,6 +625,47 @@ func TestTheWayBackLeavesEveryOtherNotSmartRefusalAlone(t *testing.T) {
 	assert.Empty(t, f.writesTo("DELETE"))
 }
 
+// A sync reads the collection the resource recorded once, whatever its
+// form: the read that tells a collection of members that stood as a smart
+// one (the way back) is the read that finds it, and one gone from Plex is
+// asked for once before the title is looked for. (The way back read every
+// normal collection of members a second time at every sync.)
+func TestASyncReadsTheRecordedCollectionOnce(t *testing.T) {
+	for name, spec := range map[string]collections.Spec{
+		"a normal collection of members": ghibli(spirited, totoro),
+		"a smart collection of members":  smartGhibli(spirited, totoro),
+		"a filter's collection":          up(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakePMS(t)
+			f.setItems("1", "1", api.Item{RatingKey: "2", GUID: "plex://movie/a"}, api.Item{RatingKey: "3", GUID: "plex://movie/b"})
+			s := memberSyncer(f, &guids{m: ghibliGUIDs})
+			made := s.Sync(t.Context(), ns, spec, collections.Previous{})
+			require.Equal(t, collections.ReasonCreated, made.Reason, made.Message)
+			prev := collections.Previous{RatingKey: made.RatingKey}
+			path := "/library/metadata/" + made.RatingKey
+
+			// Plex holds what the resource states: one read, and no write.
+			reads, writes := f.got(path), len(f.allWrites())
+			out := s.Sync(t.Context(), ns, spec, prev)
+			require.Equal(t, collections.ReasonSynced, out.Reason, out.Message)
+			require.Equal(t, made.RatingKey, out.RatingKey)
+			require.Len(t, f.allWrites(), writes)
+			assert.Equal(t, reads+1, f.got(path))
+
+			// Deleted in Plex Web: asked for once, and made again.
+			f.mu.Lock()
+			delete(f.cols, made.RatingKey)
+			f.mu.Unlock()
+			reads = f.got(path)
+			out = s.Sync(t.Context(), ns, spec, prev)
+			require.Equal(t, collections.ReasonCreated, out.Reason, out.Message)
+			assert.NotEqual(t, made.RatingKey, out.RatingKey)
+			assert.Equal(t, reads+1, f.got(path))
+		})
+	}
+}
+
 // Two children of a declaration whose title takes {name} back are two
 // normal resources of one title: the older is reformed, and the newer is a
 // Conflict that leaves its smart collection alone, so nothing normal is
