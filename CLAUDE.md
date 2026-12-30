@@ -750,6 +750,23 @@ hermetic. The nftables blocklist is only covered by `make test-netns`.
   result.
 - **`go test ./...` passing does not mean the cluster works.** Nearly every bug
   in this repo so far was only visible in a real cluster.
+- **A changed schema file means `make postgres-init-sql`.** The chart ships
+  what the manager's first start loads as CloudNativePG init SQL
+  (`postgres.cnpg.enabled`, `charts/cluster-plex/files/postgres-init-sql/`,
+  made by `plexbootstrap.InitSQL`; a test in `pkg/plex/bootstrap` and one in
+  `test/manifests` fail until it is regenerated). It is the load rewritten
+  for a server to run: the operator runs a file as one batch that all
+  happens or leaves no database, as the superuser, so every statement is in
+  a `DO ... EXCEPTION` (the dump has two that always fail), the dump's
+  `COPY FROM stdin` is an `INSERT`, and each file does `SET ROLE` to the
+  database's owner and puts the session back. Under the switch the manager
+  creates no schema and no extension (the `Database` resource's; it waits
+  and names what is missing), and a schema whose comment holds the image's
+  revision (`clusterplex/schema-revision=<hash>`, the last file's) is sent
+  nothing. cluster-plex still makes and reads no CloudNativePG object:
+  clustarr's manager declares them (clustarr's ADR-0033). Init SQL runs
+  only when a database is created, so the load in Go stays, and is what an
+  existing database and an image newer than its chart both get.
 - **The image is `FROM scratch`: no shell, no `cat`, no `curl`.** Plex's
   binaries carry their own musl loader and libraries, ours are static, and
   what used to need bash, psql, sqlite3 and python3 -- upstream's init script

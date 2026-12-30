@@ -30,12 +30,18 @@ func (m *Manager) prepareDatabases(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("postgres settings: %w", err)
 	}
-	return plexbootstrap.Run(ctx, logging.SubsystemLogger(m.Logger, "db"), plexbootstrap.Options{
+	return plexbootstrap.Run(ctx, logging.SubsystemLogger(m.Logger, "db"), m.bootstrapOptions(cfg))
+}
+
+// bootstrapOptions is what the port of the upstream script is run with.
+func (m *Manager) bootstrapOptions(cfg *pgx.ConnConfig) plexbootstrap.Options {
+	return plexbootstrap.Options{
 		Connect:      plexbootstrap.ConnectWith(cfg),
 		Schema:       m.Config.Postgres.Schema,
 		SchemaDir:    m.Config.SchemaDir,
 		PlexDir:      m.Config.PlexDir,
 		TempDir:      plexTempDir,
 		ShadowTables: plexbootstrap.ShadowTables(m.Config.ShadowSyncTables),
-	})
+		Declared:     m.Config.PostgresDeclared,
+	}
 }

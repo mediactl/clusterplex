@@ -50,6 +50,10 @@ type Options struct {
 	TempDir string
 	// ShadowTables are copied from PostgreSQL into the library shadow.
 	ShadowTables []string
+	// Declared says the database is declared to CloudNativePG: its schemas
+	// and extensions are waited for and not created, and a schema that came
+	// with the database is left as it came (InitDeclaredSchema).
+	Declared bool
 }
 
 // Run prepares everything, in the upstream script's order, and returns the
@@ -60,7 +64,11 @@ func Run(ctx context.Context, log *slog.Logger, o Options) error {
 	if err := WaitForPostgres(ctx, log, o.Connect); err != nil {
 		return err
 	}
-	if err := InitSchema(ctx, log, o.Connect, o.Schema, o.SchemaDir); err != nil {
+	init := InitSchema
+	if o.Declared {
+		init = InitDeclaredSchema
+	}
+	if err := init(ctx, log, o.Connect, o.Schema, o.SchemaDir); err != nil {
 		return fmt.Errorf("prepare the PostgreSQL schema: %w", err)
 	}
 

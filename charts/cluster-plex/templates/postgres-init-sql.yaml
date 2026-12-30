@@ -1,0 +1,32 @@
+{{- with include "cluster-plex.postgresInitSQL" . }}
+{{/*
+The library's schema as init SQL, for the Cluster that makes the database to
+run when it makes it (postgres.cnpg.enabled): its
+bootstrap.initdb.postInitApplicationSQLRefs.configMapRefs names this
+ConfigMap once for each key, in the keys' order. The operator runs each file
+once, as the superuser, in the application database, as one batch; the files
+make everything as the database's owner and pass over the statements the
+manager's own load passes over.
+
+The files are not written by hand. They are what the manager's start sends
+an empty database (pkg/plex/bootstrap.InitSQL), made from
+hack/plex-postgresql/schema by `make postgres-init-sql` and held to it by a
+test; the last writes their revision as the schema's comment, which is how
+a manager's start knows a database that came with them and sends it nothing.
+
+This chart makes no Cluster: clustarr's chart declares one that names these
+(cluster-plex.postgres.cnpg.enabled there), and docs/configuration.md has
+the manifests for an install of this chart alone.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ . }}
+  labels:
+    {{- include "cluster-plex.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: postgres-init-sql
+data:
+  {{- range $path, $_ := $.Files.Glob "files/postgres-init-sql/*.sql" }}
+  {{ base $path }}: {{ $.Files.Get $path | toJson }}
+  {{- end }}
+{{- end }}

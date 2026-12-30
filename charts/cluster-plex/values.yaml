@@ -622,6 +622,25 @@ postgres:
   passwordSecret:
     name: ""
     key: password
+  # The database is declared to CloudNativePG: a Cluster, with a Database
+  # resource that states the schemas and extensions Plex's tables need. This
+  # chart makes neither (clustarr's does, with the same switch under its
+  # cluster-plex values; docs/configuration.md has the manifests for an
+  # install of this chart alone). Enabled, two things change:
+  #
+  #   - The manager creates no schema and no extension. It waits for the
+  #     Database resource's: the schema above with pg_trgm and unaccent in it,
+  #     plex_fuzzy with fuzzystrmatch, and clusterplex; and says which is
+  #     missing if they do not come.
+  #   - The chart renders the library's schema as init SQL, the ConfigMap
+  #     <fullname>-postgres-init-sql, for the Cluster's
+  #     bootstrap.initdb.postInitApplicationSQLRefs to name, one key after
+  #     another. A database created with it holds its tables before the first
+  #     pod starts, and that pod sends it no schema file. One that was not --
+  #     the Cluster was there already -- is loaded by the first pod, as ever.
+  #     Only for schema "plex", which the schema files name themselves.
+  cnpg:
+    enabled: false
 
 # The remux pool: Plex Web's DASH streams (the video copied, the audio
 # converted to stereo AAC) run here, in process with ffgo, instead of on

@@ -127,12 +127,18 @@ docker-buildx-remux: ## Build and push $(REMUX_IMG) for $(PLATFORMS)
 docker-buildx-video: ## Build and push $(VIDEO_IMG), amd64 only
 	docker buildx build $(if $(BUILDER),--builder $(BUILDER)) --platform linux/amd64 --push -f images/Dockerfile.video --target video -t $(VIDEO_IMG) .
 
+.PHONY: postgres-init-sql
+postgres-init-sql: ## Rewrite the chart's init SQL from hack/plex-postgresql/schema
+	CLUSTERPLEX_RECORD_INIT_SQL=1 go test ./pkg/plex/bootstrap/ -run TestTheChartsInitSQLIsWhatTheSchemaFilesMake -count=1
+
 .PHONY: helm-lint
 helm-lint: ## Lint and render the Helm chart
 	helm lint charts/cluster-plex
 	# The chart refuses to render without a database host and a password
 	# Secret, on purpose; these stand in so the templates themselves are checked.
 	helm template cluster-plex charts/cluster-plex \
+		--set postgres.host=postgres --set postgres.passwordSecret.name=plex-postgres >/dev/null
+	helm template cluster-plex charts/cluster-plex --set postgres.cnpg.enabled=true \
 		--set postgres.host=postgres --set postgres.passwordSecret.name=plex-postgres >/dev/null
 
 # clustarr's chart depends on this one at oci://ghcr.io/mediactl/charts,

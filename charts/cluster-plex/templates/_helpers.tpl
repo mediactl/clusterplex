@@ -19,6 +19,26 @@ resources ("{{ .Release.Name }}-plex-db-rw"). Call with (list $value $).
 {{- tpl (toString (index . 0)) (index . 1) -}}
 {{- end -}}
 
+{{/*
+The ConfigMap of the library's init SQL (templates/postgres-init-sql.yaml),
+or nothing when the chart renders none: the name a Cluster's
+bootstrap.initdb.postInitApplicationSQLRefs gives, with each of
+cluster-plex.postgresInitSQLKeys in turn. A parent chart that declares the
+Cluster reads both.
+*/}}
+{{- define "cluster-plex.postgresInitSQL" -}}
+{{- if and .Values.postgres.cnpg.enabled (eq (toString .Values.postgres.schema) "plex") (.Files.Glob "files/postgres-init-sql/*.sql") -}}
+{{- include "cluster-plex.fullname" . -}}-postgres-init-sql
+{{- end -}}
+{{- end -}}
+
+{{/* The keys of that ConfigMap in the order they are to run, one a line. */}}
+{{- define "cluster-plex.postgresInitSQLKeys" -}}
+{{- range $path, $_ := .Files.Glob "files/postgres-init-sql/*.sql" }}
+{{ base $path }}
+{{- end }}
+{{- end -}}
+
 {{/* The library's claim: storage.media.existingClaim (a template), else <fullname>-media. */}}
 {{- define "cluster-plex.mediaClaim" -}}
 {{- with .Values.storage.media.existingClaim -}}

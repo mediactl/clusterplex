@@ -98,32 +98,69 @@ func ping(ctx context.Context, connect Connect) error {
 // without ON_ERROR_STOP; only a failure to reach the database, or to tell
 // whether the schema is empty, is returned.
 func InitSchema(ctx context.Context, log *slog.Logger, connect Connect, schema, dir string) error {
+	return initSchema(ctx, log, connect, schema, dir, nil)
+}
+
+// InitDeclaredSchema is InitSchema for a database that is declared to
+// CloudNativePG (postgres.cnpg.enabled): its schemas and extensions are the
+// operator's to make, from a Database resource, and its tables may have come
+// with it, from the init SQL its Cluster ran (InitSQL).
+//
+// So it creates no schema and no extension: it waits for the ones the
+// declaration names (Declared) and says which are missing. And a database
+// whose schema holds this image's revision is sent nothing at all, since
+// every statement below was run when it was created. Any other -- one made
+// before the init SQL was declared, or by an older image, or a new database
+// in a Cluster that was there already -- is prepared as InitSchema prepares
+// it, and marked, so the next start finds it done.
+func InitDeclaredSchema(ctx context.Context, log *slog.Logger, connect Connect, schema, dir string) error {
+	return initSchema(ctx, log, connect, schema, dir, &declaredWait{attempts: waitAttempts, interval: waitInterval})
+}
+
+// declaredWait is how long a declared database is given to hold what its
+// declaration names.
+type declaredWait struct {
+	attempts int
+	interval time.Duration
+}
+
+func initSchema(ctx context.Context, log *slog.Logger, connect Connect, schema, dir string, declared *declaredWait) error {
 	conn, err := connect(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	// Each may fail for want of privilege on a database an administrator
-	// prepared already, which the upstream script tolerates too.
-	//
-	// fuzzystrmatch (owner, 2026-11-16: "cluster-plex should just enable
-	// fuzzystrmatch on the postgresql server") is voice search's edit
-	// distance: PMS orders GET /hubs/search/voice by LEVENSHTEIN(query,
-	// title), which the compatibility functions answer with
-	// public.levenshtein(text, text), a case-insensitive wrapper over the
-	// extension's C function, or a slow PL/pgSQL one when the extension is
-	// not there. It goes in a schema of its own because its own
-	// levenshtein(text, text) has the wrapper's signature. Like pg_trgm it is
-	// a trusted extension, which the database's owner may create.
-	for _, stmt := range []string{
-		"CREATE SCHEMA IF NOT EXISTS " + pgx.Identifier{schema}.Sanitize(),
-		"CREATE EXTENSION IF NOT EXISTS pg_trgm",
-		"CREATE SCHEMA IF NOT EXISTS " + pgx.Identifier{FuzzySchema}.Sanitize(),
-		"CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA " + pgx.Identifier{FuzzySchema}.Sanitize(),
-	} {
-		if _, err := conn.Exec(ctx, stmt); err != nil {
-			log.Warn("statement failed", "sql", stmt, "err", err)
+	// loaded is whether every file that was to be loaded was: a file that
+	// could not be run at all leaves the schema short of its revision.
+	revision, loaded := "", true
+	if declared != nil {
+		if err := waitDeclared(ctx, log, conn, Declared(schema), declared.attempts, declared.interval); err != nil {
+			return err
+		}
+		// A schema other than the dump's has no init SQL, and so no
+		// revision: it is prepared on every start, as one that is not
+		// declared is.
+		if schema != DumpSchema {
+			log.Debug("the schema is not the schema files' own and holds no revision; it is prepared on every start", "schema", schema)
+		} else if scripts, err := InitSQL(dir, schema); err != nil {
+			log.Warn("no init SQL can be made of the schema files; the schema is prepared on every start", "err", err)
+		} else {
+			revision = InitRevision(scripts)
+			held, err := marked(ctx, conn, schema, revision)
+			if err != nil {
+				return fmt.Errorf("read the revision of schema %q: %w", schema, err)
+			}
+			if held {
+				log.Info("PostgreSQL schema came with the database; nothing is loaded", "schema", schema, "revision", revision)
+				return nil
+			}
+		}
+	} else {
+		for _, stmt := range prepareStatements(schema) {
+			if _, err := conn.Exec(ctx, stmt); err != nil {
+				log.Warn("statement failed", "sql", stmt, "err", err)
+			}
 		}
 	}
 
@@ -139,7 +176,7 @@ func InitSchema(ctx context.Context, log *slog.Logger, connect Connect, schema, 
 		if exists, err := tableExists(ctx, conn, schema, "sqlite_column_types"); err != nil {
 			log.Warn("check for sqlite_column_types", "err", err)
 		} else if !exists {
-			loadOptional(ctx, log, connect, filepath.Join(dir, ColumnTypesFile))
+			loaded = loadOptional(ctx, log, connect, filepath.Join(dir, ColumnTypesFile)) && loaded
 		}
 	} else {
 		log.Info("PostgreSQL schema is empty, loading it", "schema", schema)
@@ -147,6 +184,7 @@ func InitSchema(ctx context.Context, log *slog.Logger, connect Connect, schema, 
 		switch _, err := os.Stat(path); {
 		case errors.Is(err, os.ErrNotExist):
 			log.Warn("schema file not found", "file", path)
+			loaded = false
 		case err != nil:
 			return err
 		default:
@@ -163,12 +201,19 @@ func InitSchema(ctx context.Context, log *slog.Logger, connect Connect, schema, 
 			if err := conn.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{schema, "schema_migrations"}.Sanitize()).Scan(&migrations); err == nil {
 				log.Info("schema_migrations kept from the dump", "entries", migrations)
 			}
-			loadOptional(ctx, log, connect, filepath.Join(dir, SeedDataFile))
+			loaded = loadOptional(ctx, log, connect, filepath.Join(dir, SeedDataFile)) && loaded
 		}
-		loadOptional(ctx, log, connect, filepath.Join(dir, ColumnTypesFile))
+		loaded = loadOptional(ctx, log, connect, filepath.Join(dir, ColumnTypesFile)) && loaded
 	}
 
-	loadOptional(ctx, log, connect, filepath.Join(dir, CompatFunctionsFile))
+	loaded = loadOptional(ctx, log, connect, filepath.Join(dir, CompatFunctionsFile)) && loaded
+	if revision != "" && loaded {
+		// What the init SQL would have left: the next start has nothing to
+		// load. A failure here costs that start the load, and no more.
+		if _, err := conn.Exec(ctx, markStatement(schema, revision)); err != nil {
+			log.Warn("the schema's revision was not written; the next start prepares it again", "err", err)
+		}
+	}
 	return nil
 }
 
@@ -188,15 +233,19 @@ func tableExists(ctx context.Context, conn *pgx.Conn, schema, table string) (boo
 }
 
 // loadOptional runs a file that may be absent, logging rather than returning
-// any failure, as the upstream script's `psql -f ... || true` does.
-func loadOptional(ctx context.Context, log *slog.Logger, connect Connect, path string) {
+// any failure, as the upstream script's `psql -f ... || true` does. It
+// reports whether the file, if there is one, was run to its end; a statement
+// of it that failed is not a file that was not run.
+func loadOptional(ctx context.Context, log *slog.Logger, connect Connect, path string) bool {
 	if _, err := os.Stat(path); err != nil {
-		return
+		return errors.Is(err, os.ErrNotExist)
 	}
 	log.Info("loading", "file", filepath.Base(path))
 	if _, err := RunFile(ctx, log, connect, path); err != nil {
 		log.Warn("load failed", "file", filepath.Base(path), "err", err)
+		return false
 	}
+	return true
 }
 
 // RunFile runs a psql script on a session of its own and returns how many

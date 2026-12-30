@@ -690,6 +690,118 @@ plex-subnet: 10.255.0.0/30
 It must be IPv4 and hold at least two addresses, so `/30` or wider. The first
 usable address is the pod side, the second is Plex.
 
+## The library database, declared to CloudNativePG
+
+The manager prepares its own database by default: on every start it creates
+the schema and the extensions if they are missing, loads the schema files
+into a schema that holds no table, and replaces the compatibility functions.
+That needs nothing but a database and a role that owns it.
+
+`postgres.cnpg.enabled` (`--postgres-cnpg`, `CLUSTERPLEX_POSTGRES_CNPG`) is
+for a database that [CloudNativePG](https://cloudnative-pg.io) keeps, where
+those are resources: a `Cluster` that makes the database, and a `Database`
+that states its schemas and extensions. cluster-plex makes neither resource
+and touches none. Under clustarr's chart, clustarr's manager declares both
+(`cluster-plex.postgres.cnpg.enabled` there, the same key seen from the
+parent), and there is nothing more to set. With the switch on:
+
+- **The manager creates no schema and no extension.** It waits, a minute at
+  most, for the ones the `Database` states: `postgres.schema` with `pg_trgm`
+  and `unaccent`, `plex_fuzzy` with `fuzzystrmatch`, and `clusterplex`. If
+  they do not come it stops and names what is missing; it never makes one
+  for itself, since two declarations of one schema is how an owner or an
+  extension's schema gets changed under a running Plex.
+- **The chart renders the schema as init SQL**: the ConfigMap
+  `<fullname>-postgres-init-sql`, six files that are exactly what the
+  manager's first start sends an empty database (`make postgres-init-sql`
+  writes them from `hack/plex-postgresql/schema`; a test holds them to it).
+  A `Cluster` that names them in
+  `bootstrap.initdb.postInitApplicationSQLRefs` creates the database with
+  Plex's tables in it, and the first pod's start sends it no schema file at
+  all. Only for `postgres.schema: plex`, the schema the files name.
+- **A database that came without its tables is loaded by the first pod**, as
+  it always was. The operator runs init SQL once, when it creates a
+  database: a `Cluster` that is already there never runs it, and neither
+  does a `Database` added to one.
+
+How a start tells the two apart: the last file writes the revision of the
+others, a hash, as the schema's comment
+(`SELECT obj_description('plex'::regnamespace)` shows
+`clusterplex/schema-revision=<hash>`). A start under the switch that finds
+its own image's revision there does nothing; one that finds another, or
+none, prepares the schema as every start did and writes its own. So an
+image newer than the chart that rendered the ConfigMap costs one ordinary
+start, not a broken one.
+
+For an install of this chart alone, these are the two resources, for a
+release named `plex`:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: plex-db
+spec:
+  instances: 2
+  storage:
+    size: 20Gi
+  bootstrap:
+    initdb:
+      database: plex
+      owner: plex
+      postInitApplicationSQLRefs:
+        configMapRefs:
+          - {name: plex-postgres-init-sql, key: 00-prepare.sql}
+          - {name: plex-postgres-init-sql, key: 10-plex_schema.sql}
+          - {name: plex-postgres-init-sql, key: 20-seed_data.sql}
+          - {name: plex-postgres-init-sql, key: 30-sqlite_column_types.sql}
+          - {name: plex-postgres-init-sql, key: 40-pg_compat_functions.sql}
+          - {name: plex-postgres-init-sql, key: 90-revision.sql}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: plex-db-plex
+spec:
+  name: plex
+  owner: plex
+  cluster:
+    name: plex-db
+  schemas:
+    - {name: plex, owner: plex, ensure: present}
+    - {name: plex_fuzzy, owner: plex, ensure: present}
+    - {name: clusterplex, owner: plex, ensure: present}
+  extensions:
+    - {name: pg_trgm, schema: plex, ensure: present}
+    - {name: unaccent, schema: plex, ensure: present}
+    - {name: fuzzystrmatch, schema: plex_fuzzy, ensure: present}
+```
+
+and the chart's values point at what the operator makes of them:
+
+```yaml
+postgres:
+  host: plex-db-rw
+  passwordSecret:
+    name: plex-db-app
+    key: password
+  cnpg:
+    enabled: true
+```
+
+The files run in the order the `Cluster` lists them, each as one batch, as
+the superuser. Each makes itself the database's owner first, so every table
+is the role's that Plex connects as, and passes over a statement that fails
+with a warning in the operator's log, as the manager's own load does: the
+schema file has two that always fail, harmlessly, and a batch that stopped
+at them would leave no database. Each leaves the session's role, search path
+and settings as it found them, for whatever script the `Cluster` lists next.
+
+What stays in the manager with the switch on: the tables in `clusterplex`
+(guide builds, the cloud guide's cache and budget) and the Live TV guides'
+staging schemas are made where they are first used, and Plex runs its own
+migrations in its own schema.
+
 ## Provisioning libraries and following clustarr
 
 The manager can set up Plex's metadata agents and libraries itself, so that

@@ -142,6 +142,13 @@ spec:
             - name: CLUSTERPLEX_POSTGRES_STATEMENT_CACHE
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.postgres.cnpg.enabled }}
+            # The database is declared to CloudNativePG: its schemas and
+            # extensions are waited for, not created, and a database that
+            # came with its tables is sent none of the schema files.
+            - name: CLUSTERPLEX_POSTGRES_CNPG
+              value: "true"
+            {{- end }}
             - name: CLUSTERPLEX_POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:

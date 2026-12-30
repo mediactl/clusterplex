@@ -80,6 +80,12 @@ type Config struct {
 	// per-pod replicated SQLite file, so there is no database primary to elect
 	// and no local database state to keep.
 	Postgres plexdb.Config
+	// PostgresDeclared says the library database is declared to
+	// CloudNativePG: its schemas and extensions are a Database resource's,
+	// which the start waits for and does not create, and a database that
+	// came with this image's schema, from the init SQL its Cluster ran, is
+	// sent none of the schema files (plexbootstrap.InitDeclaredSchema).
+	PostgresDeclared bool
 	// BlockPlexTV keeps every pod away from Plex's own services, the lease
 	// holder included.
 	//
@@ -279,6 +285,7 @@ func newFlagSet(lo *logging.Options) *pflag.FlagSet {
 	fs.Int("postgres-pool-max", 100, "most connections the shim will open; the database max_connections must cover this times the pod count")
 	fs.Int("postgres-statement-cache", 0, "prepared statements the shim keeps on each connection to the library database, each of whose plans PostgreSQL holds in that connection's backend; 0 leaves the shim's own 128")
 	fs.String("postgres-sslmode", "disable", "libpq sslmode for the library database")
+	fs.Bool("postgres-cnpg", false, "the library database is declared to CloudNativePG: wait for the schemas and extensions its Database resource states and create none, and send no schema file to a database that came with this image's schema from its Cluster's init SQL")
 	fs.Bool("block-plex-tv", false, "keep every pod away from plex.tv, the lease holder included; Plex still serves but cannot be claimed or reached remotely")
 	fs.String("plex-transcode-dir", "/transcode", "per-pod directory Plex writes transcode chunks to; it must be the path the pod mounts, not shared storage")
 	fs.String("plex-external-url", "", "addresses clients reach the proxy on, advertised to Plex clients in this order, comma-separated, for example https://plex.lan.example.com:443,https://plex.example.com:443; empty takes the one address from plex-external-service")
@@ -372,6 +379,7 @@ func loadConfig(args []string) (Config, error) {
 		GuideSocket:       v.GetString("guide-socket"),
 		ShadowSyncTables:  v.GetString("shadow-sync-tables"),
 		Claim:             strings.TrimSpace(v.GetString(claimKey)),
+		PostgresDeclared:  v.GetBool("postgres-cnpg"),
 		Postgres: plexdb.Config{
 			Host:           v.GetString("postgres-host"),
 			Port:           port("postgres-port"),
