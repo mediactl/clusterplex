@@ -554,3 +554,27 @@ func TestHeldCollectionOfReadsWhichCollectionsAreTheRecommenders(t *testing.T) {
 	plain := heldCollection("a24", "Movies", "12")
 	assert.Equal(t, collections.HeldCollection{Name: "a24", Library: "Movies", RatingKey: "12"}, collections.HeldCollectionOf(plain))
 }
+
+// A withdrawn recommended collection holds no ratingKey: the recommended
+// entry skips it, and an entry naming it is refused alone while the layout
+// applies the rest.
+func TestHubLayoutCopesWithACollectionThatHoldsNoRatingKey(t *testing.T) {
+	f, _, held := recommendedMovies(t)
+	order := f.hubOrder("1")
+	held = append(held, collections.HeldCollection{Name: "withdrawn", Library: "Clustarr Movies", Recommended: true})
+	in := collections.HubInput{
+		Spec: collections.HubLayoutSpec{Library: "Clustarr Movies", Hubs: []collections.HubEntry{
+			{Recommended: true},
+			{Collection: "withdrawn"},
+		}},
+		Collections: held,
+	}
+	out := hubSyncer(f).Sync(t.Context(), in)
+	assert.Len(t, f.hubOrder("1"), len(order), "no hub is made or lost for it")
+	assert.True(t, strings.HasPrefix(f.hubOrder("1")[0], "custom.collection.1."), "the recommended entry placed the rest")
+	for _, h := range out.Hubs {
+		assert.NotEqual(t, "withdrawn", h.Collection)
+	}
+	assert.NotContains(t, out.Message, "ratingKey 9", "no write was made for it")
+	assert.NotEqual(t, collections.ReasonPlexUnavailable, out.Reason, out.Message)
+}
