@@ -289,3 +289,32 @@ func TestAClaimedPhotoTranscodeRequestIsAnsweredWithTheDivertsImage(t *testing.T
 	require.EqualValues(t, len(image), resp.ContentLength)
 	require.Equal(t, string(image), body)
 }
+
+// A search of the library is offered, and the older hub search with it
+// (pkg/plex/search: the titles of Plex's cloud catalogue the library
+// lacks); one the divert declines reaches Plex as it came. The guide's own
+// search, under its provider's path, is not offered.
+func TestASearchOfTheLibraryIsOfferedAndTheGuidesIsNot(t *testing.T) {
+	var seen []string
+	addr := startDiverting(t, func(_ context.Context, r *http.Request) (*http.Response, bool) {
+		seen = append(seen, r.Method+" "+r.URL.Path+" query="+r.URL.Query().Get("query"))
+		return nil, false
+	})
+	const uri = "/library/search?query=dune&limit=100&searchTypes=movies%2Cmusic%2Cpeople%2Ctv&includeCollections=1&includeExternalMedia=1&X-Plex-Token=t"
+	_, body := roundTrip(t, addr, "GET "+uri+" HTTP/1.1\r\nHost: plex\r\nAccept: application/json\r\n\r\n")
+	require.Equal(t, "upstream GET "+uri, body)
+	_, body = roundTrip(t, addr, "GET /hubs/search?query=dune HTTP/1.1\r\nHost: plex\r\n\r\n")
+	require.Equal(t, "upstream GET /hubs/search?query=dune", body)
+	require.Equal(t, []string{"GET /library/search query=dune", "GET /hubs/search query=dune"}, seen)
+
+	for _, line := range []string{
+		"GET /tv.plex.providers.epg.xmltv:130/library/search?query=dune",
+		"GET /library/searches?query=dune",
+		"GET /hubs/search/voice?query=dune",
+		"POST /library/search?query=dune",
+	} {
+		_, body = roundTrip(t, addr, line+" HTTP/1.1\r\nHost: plex\r\nContent-Length: 0\r\n\r\n")
+		require.Equal(t, "upstream "+line, body)
+	}
+	require.Len(t, seen, 2, "only the two searches are offered")
+}

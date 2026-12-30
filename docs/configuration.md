@@ -1002,6 +1002,71 @@ needs `plex.clustarr.uiURL` and at least one rule; without either it
 observes and says so at start. After three failures in a row clustarr is
 taken to be down and requests are left to Plex at once for 30 s.
 
+### The cloud catalogue in a search
+
+A Plex app asks three places when its user searches: the server's library,
+the server's Live TV guide, and Plex's cloud catalogue ("More Ways to
+Watch"), which is where a title the library lacks is found and put on a
+Watchlist. The app asks the third only when Plex's own
+`discover.provider.plex.tv/settings/searchProviders` lists `discover` for
+the account, and Plex lists it for no managed account of a Plex Home. That
+answer is Plex's host's and passes no proxy of ours; the server's own
+search answer does.
+
+```yaml
+plex:
+  discoverSearch:
+    mode: add   # off (default) | observe | add
+```
+
+In `observe` every search goes on to Plex exactly as before, and the proxy
+counts it in `clusterplex_search_requests_total{platform,route,result}`:
+`platform` as for the posters, `route` is `library` (`/library/search`) or
+`hubs` (the older `/hubs/search`), `result` is `observed`. It is how to
+learn which apps ask which search before switching `add` on.
+
+In `add` the proxy answers a search itself when all of this holds, and
+leaves it to Plex otherwise:
+
+1. it is a `GET /library/search` asked in JSON, with words, for `movies` or
+   `tv` among its `searchTypes`, and not a page of an answer;
+2. it does not carry the server's own token (`PlexOnlineToken`): the
+   owner's app asks the cloud itself. Every other account's search is
+   answered here, a restricted account's included: the cloud's titles carry
+   no content rating to hold one back by.
+
+The proxy asks Plex the search as it came and, at the same time, the cloud
+the same words (`limit=10`, within 2 s, kept one minute per words, types
+and language; it answers in a tenth of a second or three). Of the cloud's titles it drops those Plex's answer lists and
+those the caller's library holds (Plex is asked `/library/all?guid=...`
+with the caller's own token, so what is held is what the caller may see),
+and adds the rest after Plex's own results, each exactly as the cloud wrote
+it. A title's `source` names the Discover provider, which every account's
+app has, so the app opens Plex's own page for it. Any doubt leaves the
+answer as Plex wrote it: the cloud slow or down, or Plex not saying which
+titles it holds. A search waits for the cloud, so after three failures in
+a row the cloud is taken to be down and searches are answered at once
+without it for 30 s. Why it failed is logged at debug (subsystem `search`),
+never with the address asked.
+
+Nothing of the caller goes to the cloud but the words searched for and the
+`X-Plex-Language` asked in: no token, no client identifier, no address but
+the pod's. So every pod asks it, lease or no lease; with `block-plex-tv`
+set it is not asked at all and `add` observes, saying so at start. No log
+line and no metric holds the words, a title or a token.
+
+`result` says what became of a search in `add`: `added`, `none` (the cloud
+had no title the library lacks), `owner`, `not_titles` (no words, or
+neither movies nor shows asked for), `paged`, `not_json` (asked in XML,
+which the cloud does not write its titles in), `plex_failed` (the request
+went on to Plex untouched), `cloud_failed`, `check_failed`.
+`clusterplex_search_titles_added_total` counts the titles added. Only
+searches the proxy reads are seen: plain HTTP, and TLS the proxy ends with
+Plex's own certificate. The setting is read at the manager's start.
+
+Putting a title on a managed account's Watchlist does not make clustarr
+want it: clustarr reads the owner's Watchlist and friends' only.
+
 ## Live TV: clustarr's IPTVProviders as DVRs
 
 With `plex.liveTV.enabled` the lease holder adds each of clustarr's

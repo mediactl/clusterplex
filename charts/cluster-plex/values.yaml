@@ -268,6 +268,32 @@ plex:
     # platform. Plex for iOS asks for every poster in a 360 x 360 box.
     rules:
       - maxWidth: 450
+  # The cloud catalogue in a search of the library, for the accounts Plex
+  # gives no cloud search. A Plex app asks Plex's cloud catalogue ("More
+  # Ways to Watch") beside the server only when Plex's own settings answer
+  # lists it for the account, and it lists it for no managed account of a
+  # Plex Home: such a member's search finds nothing the library lacks, and
+  # has nothing to put on a Watchlist.
+  discoverSearch:
+    # off: searches are not looked at. observe: every search still goes to
+    # Plex, and the manager's proxy counts which apps ask which search
+    # (clusterplex_search_requests_total: platform, route, result). add: a
+    # search of the library (/library/search, asked in JSON, for movies or
+    # shows) is answered with Plex's own answer and, after it, the titles
+    # of the cloud catalogue the caller's library does not hold, each as the
+    # cloud wrote it; the app opens Plex's own page for one, Add to
+    # Watchlist and all. A search that carries the server's own token is
+    # left to Plex: the owner's app asks the cloud itself. Every other
+    # account gets the titles, a restricted one included: the cloud's
+    # titles carry no content rating to hold one back by. Any doubt (the
+    # cloud slow or down, the library not answering which titles it holds)
+    # leaves the answer as Plex wrote it. The cloud is asked the words
+    # searched for and the language, and nothing else: no token, no client
+    # identifier, so every pod asks it, lease or no lease; with
+    # block-plex-tv set it is not asked at all, and add observes. No log
+    # line or metric holds the words, a title or a token. Read at the
+    # manager's start.
+    mode: "off"
   # A Secret holding a plex.tv claim code (https://plex.tv/claim) under
   # claimSecret.key, exchanged for the server's token at the next start when
   # the server has none or, with plex.clustarr.tokenSecret, when the code is

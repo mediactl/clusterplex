@@ -89,6 +89,8 @@ data:
           - maxWidth: {{ .maxWidth }}
           {{- end }}
         {{- end }}
+      discoverSearch:
+        mode: {{ (default dict .Values.plex.discoverSearch).mode | default "off" | quote }}
       liveTV:
         enabled: {{ .Values.plex.liveTV.enabled }}
         language: {{ .Values.plex.liveTV.language | default "eng" | quote }}

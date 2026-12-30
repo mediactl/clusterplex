@@ -47,6 +47,7 @@ var Subsystems = []string{
 	"remux",
 	"remux.worker",
 	"scanner",
+	"search",
 	"shim",
 	"stdlog",
 	"supervisor",

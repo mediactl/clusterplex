@@ -171,7 +171,11 @@ func Diverter(target string, client *http.Client) proxy.Divert {
 		resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
 		for name, values := range header {
 			switch http.CanonicalHeaderKey(name) {
-			case "Content-Length", "Content-Encoding", "Transfer-Encoding", "Connection", "Keep-Alive", "Etag", "Last-Modified", "Accept-Ranges", "Content-Range":
+			case "Content-Length", "Content-Encoding", "Transfer-Encoding", "Connection", "Keep-Alive", "Etag", "Last-Modified", "Accept-Ranges", "Content-Range",
+				// The lengths of the body PMS compressed for this request,
+				// which the answer no longer is (seen on a search answer
+				// on the rig, 2026-12-30).
+				"X-Plex-Content-Compressed-Length", "X-Plex-Content-Original-Length":
 				continue
 			}
 			resp.Header[name] = values

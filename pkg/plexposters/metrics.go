@@ -2,9 +2,10 @@ package plexposters
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	plexplatform "github.com/mediactl/clusterplex/pkg/plex/platform"
 )
 
 // Metrics counts the poster requests the proxy saw.
@@ -41,31 +42,7 @@ func (m *Metrics) count(r Request, request string) {
 	if m == nil {
 		return
 	}
-	m.requests.WithLabelValues(platformLabel(r.Platform), widthLabel(r.Width), request).Inc()
-}
-
-// platforms are the X-Plex-Platform values kept as a label; any other is
-// "other", so a client cannot grow the series by naming itself.
-var platforms = map[string]string{}
-
-func init() {
-	for _, p := range []string{
-		"iOS", "Android", "tvOS", "Roku", "Chrome", "Safari", "Firefox", "Microsoft Edge", "Opera",
-		"macOS", "Windows", "Linux", "webOS", "Tizen", "Xbox", "PlayStation", "Chromecast", "Kodi",
-		"Plex Home Theater", "Konvergo", "Alexa", "Sonos", "Vizio", "Netcast",
-	} {
-		platforms[strings.ToLower(p)] = p
-	}
-}
-
-func platformLabel(p string) string {
-	if p == "" {
-		return "none"
-	}
-	if known, ok := platforms[strings.ToLower(p)]; ok {
-		return known
-	}
-	return "other"
+	m.requests.WithLabelValues(plexplatform.Label(r.Platform), widthLabel(r.Width), request).Inc()
 }
 
 // widthBuckets are the upper bounds, in pixels asked for, a request's width

@@ -134,6 +134,8 @@ func TestTheAnswerKeepsPlexsResponseHeaders(t *testing.T) {
 		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
 		w.Header().Set("Vary", "Origin, X-Plex-Token")
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Plex-Content-Original-Length", "29")
+		w.Header().Set("X-Plex-Content-Compressed-Length", "49")
 		if r.URL.Query().Get("X-Plex-Token") != "tok" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -160,6 +162,10 @@ func TestTheAnswerKeepsPlexsResponseHeaders(t *testing.T) {
 	}
 	if resp.Header.Get("Vary") == "" || resp.Header.Get("Content-Type") != "application/json" || resp.Header.Get("Content-Length") != "" {
 		t.Errorf("headers: %v", resp.Header)
+	}
+	// What PMS says of the length of the body it sent is not said of ours.
+	if resp.Header.Get("X-Plex-Content-Original-Length") != "" || resp.Header.Get("X-Plex-Content-Compressed-Length") != "" {
+		t.Errorf("the lengths of PMS's own body were kept: %v", resp.Header)
 	}
 }
 

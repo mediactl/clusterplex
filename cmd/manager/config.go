@@ -217,6 +217,10 @@ type Config struct {
 	// CompactPosters is the proxy's part in clustarr's compact posters:
 	// off, or observing the posters clients ask for (posters.go).
 	CompactPosters CompactPostersConfig
+	// DiscoverSearch is the proxy's part in a search of the library: the
+	// cloud catalogue's titles the library lacks, for the accounts Plex
+	// gives no cloud search. Off unless set.
+	DiscoverSearch DiscoverSearchConfig
 	// CodecPrefetch are the audio codecs, as Plex names them, whose
 	// decoders the lease holder has Plex download once it serves
 	// (pkg/plex/codecs). Plex downloads one only for a transcode of a file
@@ -424,6 +428,11 @@ func loadConfig(args []string) (Config, error) {
 		errs = append(errs, err)
 	}
 	c.CompactPosters = cp
+	ds, err := loadDiscoverSearch(v)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	c.DiscoverSearch = ds
 	codecs, err := codecList(v.Get(codecPrefetchKey))
 	if err != nil {
 		errs = append(errs, err)
