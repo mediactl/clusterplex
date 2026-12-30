@@ -316,3 +316,21 @@ nothing and skips it with `InvalidEntry`; the schema must hold
 `status.hubs[].recommended` before this build writes it (server-side apply
 refuses a field the schema does not declare), so clustarr's CRD goes on
 first.
+
+**On talos (2026-12-30).** `3f6094d` on the three Plex pods at 04:30Z
+(owner: "Deploy all now"). With the layouts as they were it moved nothing
+and marked 8, 8 and 7 hubs. The entry went in second in `movies`,
+`tv-shows` and `anime` at 04:36:17Z: each read "applied to Plex: order"
+within six seconds, and `GET /hubs/sections/{3,4,36}/manage` has the
+recommender's hubs in one block at places 1 to 7, 1 to 7 and 1 to 8 after
+Recently Added, with every hub promoted where its collection's
+`spec.visibility` says. So the move (§7, item 2) holds on a claimed server
+for collection hubs.
+
+**One title in a library, and the recommender (open).** The owner also
+wants each person's own collection to read alike ("Recommended Movies").
+`firstHolder` gives a title in a library to the oldest PlexCollection and
+`find` adopts by title, so that needs a way to tell the recommender's
+collections apart that is not their title, before clustarr's declarations
+drop `{name}`.
+
