@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -41,10 +42,28 @@ const (
 	ownerToken  = "the-servers-own-token"
 	memberToken = "a-members-server-token"
 	// The other accounts the rig's directory knows: one of the owner's
-	// devices, a friend, and a managed account under a restriction profile.
+	// devices, a friend, a managed account under a restriction profile,
+	// and two managed accounts whose share has a filter of its own.
 	deviceToken = "an-owners-devices-token"
 	friendToken = "a-friends-server-token"
 	kidToken    = "a-kids-server-token"
+	teenToken   = "a-teens-server-token"
+	labelToken  = "a-labelled-members-server-token"
+
+	// The titles of testdata/cloud-bluey.json, the first four of what the
+	// cloud answered a search for "bluey" asked with no token on
+	// 2026-12-30: two shows it rates TV-Y, a film not out yet that it
+	// gives no rating, and a show it rates TV-MA.
+	bluey         = "plex://show/5d9c090e705e7a001e6e94d8"
+	blueyMovie    = "plex://movie/6762b9c5a837f69ad3438f79"
+	blueyMinis    = "plex://show/667091302f902432f52bd596"
+	blueMountain  = "plex://show/5d9c08344eefaa001f5d81cd"
+	askedForBluey = "/library/search?query=bluey&limit=100&searchTypes=movies%2Cmusic%2Cpeople%2Ctv&includeCollections=1&includeExternalMedia=1"
+
+	// youngerKid is the filter plex.tv gave, as both filterMovies and
+	// filterTelevision, the member of the owner's Home under the Younger
+	// Kid restriction profile (read 2026-12-30): Plex's own list.
+	youngerKid = "contentRating=G%2CTV-G%2CTV-Y%2Cgb%2FUc%2Cgb%2FU%2CUK%3A+Uc%2CUK%3A+U%2Cde%2F0%2CFSK+0%2CAb+0+Jahren%2Cau%2FG%2Cca%2FG%2Cfr%2FTous+publics%2Cfr%2FU%2Cbr%2FL%2Cbr%2FLivre%2Cch%2F0%2Cnl%2FAL%2Ces%2FAPTA%2Cdk%2FA%2Ckr%2FA%2Cse%2FBtl%2CCSM+3%2CCSM+4%2CCSM+5%2C0%2C0%2B%2C2%2C3%2C4%2C5%2CUS%2FG%2CUS%2FTV-G%2CUS%2FTV-Y"
 
 	// asked is what Plex Web 4.163.0 asks the library when its user types
 	// (the capture of 2026-12-29), but the words.
@@ -138,13 +157,25 @@ func (p *plexStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // cloudStub answers as Plex's cloud catalogue does, and keeps what it was
-// asked, each request as it came off the wire.
+// asked, each request as it came off the wire. A search is answered body.
+// A title's page is answered from testdata/titles: each file is what the
+// cloud answered GET /library/metadata/{id} asked with no token on
+// 2026-12-30, less the title's lists (its cast, its artwork, where it
+// streams: `.MediaContainer.Metadata[0] |= with_entries(select(.value |
+// type != "array"))`), and, as the cloud does, only when the request
+// carries no parameter and no token.
 type cloudStub struct {
 	mu     sync.Mutex
 	body   []byte
 	status int
-	asked  []string
-	dumps  []string
+	// asked are the searches and pages the ids of the title pages asked;
+	// pageStatus, when set, is answered a page in place of 200, and
+	// pageBody in place of the title's own page.
+	asked      []string
+	pages      []string
+	pageStatus int
+	pageBody   []byte
+	dumps      []string
 }
 
 func (c *cloudStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -152,6 +183,26 @@ func (c *cloudStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.mu.Unlock()
 	dump, _ := httputil.DumpRequest(r, true)
 	c.dumps = append(c.dumps, string(dump))
+	if id, ok := strings.CutPrefix(r.URL.Path, "/library/metadata/"); ok {
+		c.pages = append(c.pages, id)
+		page, err := os.ReadFile("testdata/titles/" + path.Base(id) + ".json")
+		switch {
+		case c.pageStatus != 0:
+			w.WriteHeader(c.pageStatus)
+			return
+		case r.URL.RawQuery != "" || r.Header.Get("X-Plex-Token") != "" || strings.Contains(id, ","):
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		case err != nil:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		case c.pageBody != nil:
+			page = c.pageBody
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(page)
+		return
+	}
 	c.asked = append(c.asked, r.URL.RequestURI())
 	if c.status != 0 {
 		w.WriteHeader(c.status)
@@ -159,6 +210,21 @@ func (c *cloudStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(c.body)
+}
+
+// paged is the ids of the title pages the cloud was asked, sorted.
+func (c *cloudStub) paged() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := slices.Clone(c.pages)
+	slices.Sort(out)
+	return out
+}
+
+func (c *cloudStub) set(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f()
 }
 
 func (c *cloudStub) times() int {
@@ -177,13 +243,18 @@ type rig struct {
 	rule plexsearch.Rule
 }
 
-// who is the rig's directory of accounts, as pkg/plex/accounts answers.
+// who is the rig's directory of accounts, as pkg/plex/accounts answers:
+// each share's filters read by that package from the strings plex.tv
+// writes. The member's is what clustarr's shares carry, a label left out.
 func who(token string) (plexaccounts.Account, bool) {
+	limits := plexaccounts.ParseLimits
 	a, known := map[string]plexaccounts.Account{
-		memberToken: {ID: 11, Managed: true},
-		kidToken:    {ID: 12, Managed: true, Profile: "little_kid"},
+		memberToken: {ID: 11, Managed: true, Movies: limits("", "label!=A+label+left+out"), Shows: limits("", "label!=A+label+left+out")},
+		kidToken:    {ID: 12, Managed: true, Profile: "little_kid", Movies: limits("", youngerKid), Shows: limits("", youngerKid)},
 		friendToken: {ID: 13},
 		deviceToken: {Owner: true},
+		teenToken:   {ID: 14, Managed: true, Movies: limits("", "contentRating!=R%2CPG-13"), Shows: limits("", "")},
+		labelToken:  {ID: 15, Managed: true, Movies: limits("", "label=Family+night"), Shows: limits("", "contentRating!=TV-MA")},
 	}[token]
 	return a, known
 }
@@ -261,6 +332,26 @@ func guids(t *testing.T, a answered) []string {
 		out = append(out, m.GUID)
 	}
 	return out
+}
+
+// withheld is the count of the titles not added for reason.
+func (r *rig) withheld(t *testing.T, reason string) float64 {
+	t.Helper()
+	families, err := r.reg.Gather()
+	require.NoError(t, err)
+	for _, f := range families {
+		if f.GetName() != "clusterplex_search_titles_withheld_total" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "reason" && l.GetValue() == reason {
+					return m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return 0
 }
 
 func (r *rig) counted(t *testing.T, platform, route, result string) float64 {
@@ -713,15 +804,14 @@ func TestNewRefusesNoLoggerAndNeedsNeitherDirectoryNorOwner(t *testing.T) {
 }
 
 // Who gains the cloud's titles. By the rule as it is unless said otherwise,
-// the managed accounts of the owner's Plex Home alone: not the owner, whose
-// devices each send a token of their own; not a friend, whose app asks the
-// cloud itself; not an account nobody knows; and not a managed account
-// under a restriction profile, which the titles would show everything the
-// words match. The rule can take the profiles in, or everyone but the
-// owner.
+// the managed accounts of the owner's Plex Home alone, one under a
+// restriction profile among them: not the owner, whose devices each send a
+// token of their own; not a friend, whose app asks the cloud itself; and
+// not an account nobody knows. The rule can take in everyone but the owner;
+// an account nobody knows still gains nothing, since what it may be shown
+// is not known either.
 func TestWhoGainsTheTitles(t *testing.T) {
 	managed := plexsearch.Rule{Add: true}
-	profiles := plexsearch.Rule{Add: true, RestrictionProfiles: true}
 	everyone := plexsearch.Rule{Add: true, Everyone: true}
 	for _, tc := range []struct {
 		name, token string
@@ -729,19 +819,17 @@ func TestWhoGainsTheTitles(t *testing.T) {
 		left        string
 	}{
 		{"a managed member", memberToken, managed, ""},
+		{"a managed member under a restriction profile", kidToken, managed, ""},
 		{"the owner, by the server's token", ownerToken, managed, plexsearch.ResultOwner},
 		{"the owner, by a device's token", deviceToken, managed, plexsearch.ResultOwner},
 		{"a friend", friendToken, managed, plexsearch.ResultNotManaged},
-		{"a kid's profile", kidToken, managed, plexsearch.ResultRestrictionProfile},
 		{"a token nobody knows", "one-never-listed", managed, plexsearch.ResultUnknown},
 		{"no token", "", managed, plexsearch.ResultUnknown},
 
-		{"a kid's profile, profiles taken in", kidToken, profiles, ""},
-		{"a friend, profiles taken in", friendToken, profiles, plexsearch.ResultNotManaged},
-
 		{"a friend, everyone", friendToken, everyone, ""},
-		{"a kid's profile, everyone", kidToken, everyone, ""},
-		{"a token nobody knows, everyone", "one-never-listed", everyone, ""},
+		{"a managed member, everyone", memberToken, everyone, ""},
+		{"a token nobody knows, everyone", "one-never-listed", everyone, plexsearch.ResultUnknown},
+		{"no token, everyone", "", everyone, plexsearch.ResultUnknown},
 		{"the owner's device, everyone", deviceToken, everyone, plexsearch.ResultOwner},
 		{"the server's token, everyone", ownerToken, everyone, plexsearch.ResultOwner},
 	} {
@@ -753,14 +841,177 @@ func TestWhoGainsTheTitles(t *testing.T) {
 				require.False(t, claimed)
 				require.Nil(t, resp)
 				assert.Zero(t, r.cloud.times(), "the cloud is not asked for a search that gains nothing")
+				assert.Empty(t, r.cloud.paged())
 				assert.Empty(t, r.plex.searches)
 				assert.EqualValues(t, 1, r.counted(t, "tvOS", "library", tc.left))
 				return
 			}
-			require.True(t, claimed)
+			require.True(t, claimed, "the search is the proxy's to answer")
+			if tc.token == kidToken {
+				// What the profile is shown of it is another test's.
+				return
+			}
 			a, _ := read(t, resp)
 			assert.Equal(t, []string{dune1984, dune2021, prophecy, partThree}, guids(t, a))
+			assert.Empty(t, r.cloud.paged(), "no title's page is asked for an account no rating limits")
 			assert.EqualValues(t, 1, r.counted(t, "tvOS", "library", plexsearch.ResultAdded))
+		})
+	}
+}
+
+// An account is shown of the cloud what its share lets it be shown of the
+// library. Under the Younger Kid restriction profile, as plex.tv writes it,
+// a search gains the two shows the cloud rates TV-Y: not the show it rates
+// TV-MA, and not the film it gives no rating, as Plex shows that account no
+// title of the library's without one. Each title's rating is read from the
+// cloud's page of it, asked with nothing of the caller and no parameter.
+func TestAnAccountIsShownWhatItsShareAllows(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/cloud-bluey.json")
+	require.NoError(t, err)
+	ask := func(t *testing.T, r *rig, uri, token string) []string {
+		t.Helper()
+		resp, claimed := r.search.Divert(context.Background(), search(uri, map[string]string{
+			"X-Plex-Token": token, "X-Plex-Client-Identifier": "a-clients-identifier", "X-Plex-Platform": "tvOS",
+		}))
+		require.True(t, claimed)
+		a, _ := read(t, resp)
+		return guids(t, a)
+	}
+
+	t.Run("the Younger Kid profile", func(t *testing.T) {
+		r := newRig(t, false)
+		r.cloud.body = fixture
+		assert.Equal(t, []string{bluey, blueyMinis}, ask(t, r, askedForBluey, kidToken))
+		assert.EqualValues(t, 1, r.counted(t, "tvOS", "library", plexsearch.ResultAdded))
+		assert.EqualValues(t, 1, r.withheld(t, plexsearch.WithheldRating), "the show rated TV-MA")
+		assert.EqualValues(t, 1, r.withheld(t, plexsearch.WithheldUnrated), "the film with no rating")
+		assert.Equal(t, []string{"5d9c08344eefaa001f5d81cd", "5d9c090e705e7a001e6e94d8", "667091302f902432f52bd596", "6762b9c5a837f69ad3438f79"}, r.cloud.paged())
+		for _, dump := range r.cloud.dumps {
+			for _, secret := range []string{kidToken, "a-clients-identifier", "tvOS", "X-Plex-"} {
+				assert.NotContains(t, dump, secret)
+			}
+			if strings.HasPrefix(dump, "GET /library/metadata/") {
+				assert.NotContains(t, strings.SplitN(dump, "\r\n", 2)[0], "?", "a title's page is asked with no parameter")
+			}
+		}
+
+		// Of the search for "dune" the profile is shown nothing: three films
+		// rated PG-13 and a show rated TV-MA. The answer is Plex's own.
+		fixture, err := os.ReadFile("testdata/cloud.json")
+		require.NoError(t, err)
+		r.cloud.set(func() { r.cloud.body = fixture })
+		r.plex.listed = []string{dune2021}
+		assert.Equal(t, []string{dune2021}, ask(t, r, asked, kidToken))
+		assert.EqualValues(t, 1, r.counted(t, "tvOS", "library", plexsearch.ResultNone))
+		assert.EqualValues(t, 4, r.withheld(t, plexsearch.WithheldRating), "one before, and the two films the library lacks and the show")
+	})
+
+	t.Run("a member with no rating limit is shown every title, and no page is asked", func(t *testing.T) {
+		r := newRig(t, false)
+		r.cloud.body = fixture
+		assert.Equal(t, []string{bluey, blueyMovie, blueyMinis, blueMountain}, ask(t, r, askedForBluey, memberToken))
+		assert.Empty(t, r.cloud.paged())
+		assert.Zero(t, r.withheld(t, plexsearch.WithheldRating)+r.withheld(t, plexsearch.WithheldUnrated)+r.withheld(t, plexsearch.WithheldLabel))
+	})
+
+	t.Run("a share's own filter holds for its kind of title alone", func(t *testing.T) {
+		// Films rated R or PG-13 are left out of this share; shows are not
+		// limited. Of "dune" it gains the show and no film, and only the
+		// films' pages are asked.
+		r := newRig(t, false)
+		assert.Equal(t, []string{prophecy}, ask(t, r, asked, teenToken))
+		assert.Equal(t, []string{"5d7768273c3c2a001fbcb51a", "5d776cac47dd6e001f6ee059", "65d514b7e0e20b8c84ece2f6"}, r.cloud.paged())
+		assert.EqualValues(t, 3, r.withheld(t, plexsearch.WithheldRating))
+
+		// A rating left out hides the titles that carry it and no other: the
+		// film with no rating is shown, as the library's own would be.
+		r.cloud.set(func() { r.cloud.body = fixture })
+		assert.Equal(t, []string{bluey, blueyMovie, blueyMinis, blueMountain}, ask(t, r, askedForBluey, teenToken))
+	})
+
+	t.Run("a share that shows only what carries a label gains no title of that kind", func(t *testing.T) {
+		// Films need a label; shows rated TV-MA are left out.
+		r := newRig(t, false)
+		assert.Empty(t, ask(t, r, asked, labelToken), "three films with no label, and a show rated TV-MA")
+		assert.EqualValues(t, 3, r.withheld(t, plexsearch.WithheldLabel))
+		assert.EqualValues(t, 1, r.withheld(t, plexsearch.WithheldRating))
+		assert.Equal(t, []string{"5e161279168f3f001e447a5c"}, r.cloud.paged(), "a film's rating would change nothing")
+	})
+}
+
+// A title's rating is kept a day, and that it has none an hour: the cloud's
+// page of a title is asked once for all the searches that list it.
+func TestATitlesRatingIsKept(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/cloud-bluey.json")
+	require.NoError(t, err)
+	r := newRig(t, false)
+	r.cloud.body = fixture
+	now := time.Now()
+	var mu sync.Mutex
+	r.search.SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
+	ask := func(words string) {
+		t.Helper()
+		resp, claimed := r.search.Divert(context.Background(), search("/library/search?query="+words+"&searchTypes=movies,tv", map[string]string{"X-Plex-Token": kidToken}))
+		require.True(t, claimed)
+		a, _ := read(t, resp)
+		require.Equal(t, []string{bluey, blueyMinis}, guids(t, a))
+	}
+	ask("bluey")
+	ask("blue")
+	assert.Len(t, r.cloud.paged(), 4, "four titles, each asked once")
+
+	mu.Lock()
+	now = now.Add(plexsearch.UnratedFor + time.Second)
+	mu.Unlock()
+	ask("blu")
+	assert.Equal(t, []string{"6762b9c5a837f69ad3438f79"}, r.cloud.paged()[4:], "the film with no rating is asked again after an hour")
+
+	mu.Lock()
+	now = now.Add(plexsearch.RatingFor)
+	mu.Unlock()
+	ask("bl")
+	assert.Len(t, r.cloud.paged(), 9, "and every title after a day")
+}
+
+// A rating that cannot be read withholds the title: a search is never
+// answered with a title that may be one the account is not to be shown, and
+// never fails for it. The cloud's page is believed only when it is that
+// title's.
+func TestARatingThatCannotBeReadWithholdsTheTitle(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/cloud-bluey.json")
+	require.NoError(t, err)
+	another, err := os.ReadFile("testdata/titles/5d9c090e705e7a001e6e94d8.json")
+	require.NoError(t, err)
+	for name, set := range map[string]func(c *cloudStub){
+		"the cloud refuses the page":         func(c *cloudStub) { c.pageStatus = http.StatusUnauthorized },
+		"the cloud fails":                    func(c *cloudStub) { c.pageStatus = http.StatusBadGateway },
+		"the page is not a title's":          func(c *cloudStub) { c.pageBody = []byte(`{"MediaContainer":{"size":0}}`) },
+		"the page is another title's, rated": func(c *cloudStub) { c.pageBody = another },
+		"the page is not JSON":               func(c *cloudStub) { c.pageBody = []byte("<html>") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, false)
+			r.cloud.body = fixture
+			r.plex.listed = []string{blueyMinis}
+			set(r.cloud)
+			ask := func() []string {
+				resp, claimed := r.search.Divert(context.Background(), search(askedForBluey, map[string]string{"X-Plex-Token": kidToken}))
+				require.True(t, claimed)
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				a, _ := read(t, resp)
+				return guids(t, a)
+			}
+			want := []string{blueyMinis}
+			if name == "the page is another title's, rated" {
+				// That page is the first show's own, and is believed for it.
+				want = []string{blueyMinis, bluey}
+			}
+			assert.Equal(t, want, ask(), "Plex's own answer, and nothing whose rating was not read")
+			assert.Positive(t, r.withheld(t, plexsearch.WithheldUnrated))
+
+			// What could not be read is not kept: the next search asks again.
+			r.cloud.set(func() { r.cloud.pageStatus, r.cloud.pageBody = 0, nil })
+			assert.Equal(t, []string{blueyMinis, bluey}, ask())
 		})
 	}
 }
@@ -774,10 +1025,10 @@ func TestTheRuleIsReadAtEachSearch(t *testing.T) {
 		return claimed
 	}
 	require.True(t, ask(memberToken))
-	require.False(t, ask(kidToken))
+	require.False(t, ask(friendToken))
 
-	r.rule.RestrictionProfiles = true
-	require.True(t, ask(kidToken))
+	r.rule.Everyone = true
+	require.True(t, ask(friendToken))
 
 	r.rule = plexsearch.Rule{}
 	require.False(t, ask(memberToken), "and add is switched off the same way")

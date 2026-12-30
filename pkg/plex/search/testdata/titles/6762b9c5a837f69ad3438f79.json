@@ -1,0 +1,30 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://image.tmdb.org/t/p/original/jUpYhGiBcFEEa9gCALfACW9fkHk.jpg",
+        "guid": "plex://movie/6762b9c5a837f69ad3438f79",
+        "key": "/library/metadata/6762b9c5a837f69ad3438f79",
+        "ratingKey": "6762b9c5a837f69ad3438f79",
+        "studio": "Ludo Studio",
+        "summary": "Join Bluey, the energetic blue heeler pup, as she embarks on new escapades with her family. Alongside her parents and little sister Bingo, she explores life's joys and challenges through imaginative play and heartwarming moments.",
+        "tagline": "Hooray!",
+        "type": "movie",
+        "addedAt": 1817424000,
+        "originallyAvailableAt": "2027-08-05",
+        "publicPagesURL": "https://watch.plex.tv/movie/the-bluey-movie-2027",
+        "slug": "the-bluey-movie-2027",
+        "thumb": "https://image.tmdb.org/t/p/original/6SumSGYgZClqPy8rjhJXRrScGlq.jpg",
+        "title": "The Bluey Movie",
+        "userState": false,
+        "year": 2027
+      }
+    ]
+  }
+}

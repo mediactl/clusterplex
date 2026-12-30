@@ -1016,9 +1016,8 @@ search answer does.
 ```yaml
 plex:
   discoverSearch:
-    mode: add                  # off (default) | observe | add
-    accounts: managed          # managed (default) | everyone
-    restrictionProfiles: false # a managed account under a restriction profile too
+    mode: add         # off (default) | observe | add
+    accounts: managed # managed (default) | everyone
 ```
 
 In `observe` every search goes on to Plex exactly as before, and the proxy
@@ -1034,11 +1033,10 @@ leaves it to Plex otherwise:
    `tv` among its `searchTypes`, and not a page of an answer;
 2. its account is one of `accounts`. `managed` is the managed accounts of
    the owner's Plex Home alone: the owner's app and a friend's ask the
-   cloud themselves. Of those, an account under a restriction profile
-   (Younger Kid, Older Kid, Teen) is left out unless `restrictionProfiles`
-   is set: the cloud's titles carry no content rating to hold one back by,
-   so it would be shown the title and poster of everything the words
-   match. `everyone` is every account but the owner's.
+   cloud themselves, and merge a title the server also answered with the
+   cloud's own, so a friend would gain nothing (Plex Web, 2026-12-30: the
+   same results with and without). `everyone` is every account plex.tv
+   lists for the server but the owner's.
 
 Whose a search is is told by the token it carries. A client never sends
 the server its account's own token: each of the owner's devices sends one
@@ -1049,8 +1047,38 @@ account, and the Home's members (`GET /api/v2/home/users`) say which
 accounts are managed and under which profile. Every pod reads the two
 through its manager's plex.tv relay, so plex.tv is asked by the lease
 holder alone, at start, every 15 minutes, and within a minute of a token
-the lists do not name. Under `managed` an account that is not known gains
-nothing; a token is kept as its SHA-256.
+the lists do not name. An account that is not known gains nothing, under
+either value: what it may be shown is not known either. A token is kept as
+its SHA-256.
+
+**An account is shown of the cloud what its share lets it be shown of the
+library** (owner, 2026-12-30: "We should filter the results based on the
+content rating settings for a managed user"). The token list holds each
+share's filters (`settings.filterAll`, `filterMovies`, `filterTelevision`),
+and plex.tv writes a restriction profile there as the content ratings it
+allows: the Younger Kid profile reads `contentRating=G,TV-G,TV-Y,...` with
+those ratings' equivalents abroad, for films and for shows. The cloud's
+search does not say a title's rating; its page of one title does, to
+anyone (`GET /library/metadata/{id}` with no token and no parameter). So
+for an account whose share names ratings, the proxy reads the rating of
+each of the cloud's titles there, all at once and within the same 2 s, and
+keeps it a day (an hour for a title with none). It then adds a title only
+when the share's filter for its kind allows it, by the rule Plex holds the
+library's own titles to:
+
+- under a list of allowed ratings (`contentRating=`), a title with another
+  rating, or with none, is not added (on the owner's server Plex showed the
+  Younger Kid account 75 of 1470 films: exactly those rated on its list);
+- ratings left out (`contentRating!=`) hide the titles that carry one of
+  them, and no other;
+- a share that shows only what carries a label (`label=`) gains no title of
+  that kind: no title outside the library has a label. Labels left out
+  (`label!=`) limit nothing here;
+- a rating that could not be read is no rating: the title is not added, and
+  is asked about again at the next search.
+
+`clusterplex_search_titles_withheld_total{reason}` counts the titles the
+library lacks that were not added for it: `rating`, `unrated`, `label`.
 
 The proxy asks Plex the search as it came and, at the same time, the cloud
 the same words (`limit=10`, within 2 s, kept one minute per words, types
@@ -1073,8 +1101,8 @@ set it is not asked at all and `add` observes, saying so at start. No log
 line and no metric holds the words, a title or a token.
 
 `result` says what became of a search in `add`: `added`, `none` (the cloud
-had no title the library lacks), `owner`, `not_managed` (a friend),
-`restriction_profile`, `unknown` (plex.tv's lists do not name the token,
+had no title the library lacks that the account may be shown), `owner`,
+`not_managed` (a friend), `unknown` (plex.tv's lists do not name the token,
 or have not been read), `not_titles` (no words, or neither movies nor
 shows asked for), `paged`, `not_json` (asked in XML, which the cloud does
 not write its titles in), `plex_failed` (the request went on to Plex
@@ -1085,7 +1113,7 @@ Plex's own certificate.
 
 Whether searches are looked at at all (`off` or not) is read at the
 manager's start, since with something to look at the proxy ends TLS. Past
-that the three values follow the config file, read again when it changed
+that the two values follow the config file, read again when it changed
 as its `logging:` section is: `mode: off` then leaves every search to Plex,
 and who gains the titles changes with no restart of the manager, which
 would be a restart of Plex.

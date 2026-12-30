@@ -1,0 +1,266 @@
+{
+  "MediaContainer": {
+    "suggestedTerms": [
+      "Bluey (2018)"
+    ],
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "SearchResults": [
+      {
+        "id": "external",
+        "title": "More Ways To Watch",
+        "size": 4,
+        "SearchResult": [
+          {
+            "Metadata": {
+              "addedAt": 1538352000,
+              "art": "https://image.tmdb.org/t/p/original/cJjFoJ0rv6W8T1FALjsi0rPgMUJ.jpg",
+              "childCount": 4,
+              "duration": 420000,
+              "guid": "plex://show/5d9c090e705e7a001e6e94d8",
+              "key": "/library/metadata/5d9c090e705e7a001e6e94d8/children",
+              "leafCount": 184,
+              "originallyAvailableAt": "2018-10-01",
+              "ratingKey": "5d9c090e705e7a001e6e94d8",
+              "slug": "bluey-2018",
+              "thumb": "https://image.tmdb.org/t/p/original/9p4pNoGcuyCfHcGWKNrTopqMWtq.jpg",
+              "title": "Bluey (2018)",
+              "type": "show",
+              "year": 2018,
+              "Genre": [
+                {
+                  "filter": "genre=5d9c046c3c3f87001f33fbfc",
+                  "id": "5d9c046c3c3f87001f33fbfc",
+                  "key": "/library/categories/animation",
+                  "ratingKey": "genre_5d9c046c3c3f87001f33fbfc",
+                  "slug": "animation",
+                  "tag": "Animation",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c046c705e7a001e6c8d99",
+                  "id": "5d9c046c705e7a001e6c8d99",
+                  "key": "/library/categories/comedy",
+                  "ratingKey": "genre_5d9c046c705e7a001e6c8d99",
+                  "slug": "comedy",
+                  "tag": "Comedy",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c046c08fddd001f28ab9e",
+                  "id": "5d9c046c08fddd001f28ab9e",
+                  "key": "/library/categories/family",
+                  "ratingKey": "genre_5d9c046c08fddd001f28ab9e",
+                  "slug": "family",
+                  "tag": "Family",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c0501ba6eb9001fb9475f",
+                  "id": "5d9c0501ba6eb9001fb9475f",
+                  "key": "/library/categories/short",
+                  "ratingKey": "genre_5d9c0501ba6eb9001fb9475f",
+                  "slug": "short",
+                  "tag": "Short",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c07ebcb3ffa001f1b0903",
+                  "id": "5d9c07ebcb3ffa001f1b0903",
+                  "key": "/library/categories/children",
+                  "ratingKey": "genre_5d9c07ebcb3ffa001f1b0903",
+                  "slug": "children",
+                  "tag": "Kids",
+                  "type": "hub",
+                  "originalTag": "Children",
+                  "context": "tag.genre"
+                }
+              ],
+              "source": "provider://tv.plex.provider.discover"
+            },
+            "score": 0.89
+          },
+          {
+            "Metadata": {
+              "addedAt": 1817424000,
+              "art": "https://image.tmdb.org/t/p/original/jUpYhGiBcFEEa9gCALfACW9fkHk.jpg",
+              "guid": "plex://movie/6762b9c5a837f69ad3438f79",
+              "key": "/library/metadata/6762b9c5a837f69ad3438f79",
+              "originallyAvailableAt": "2027-08-05",
+              "ratingKey": "6762b9c5a837f69ad3438f79",
+              "slug": "the-bluey-movie-2027",
+              "thumb": "https://image.tmdb.org/t/p/original/6SumSGYgZClqPy8rjhJXRrScGlq.jpg",
+              "title": "The Bluey Movie",
+              "type": "movie",
+              "year": 2027,
+              "Genre": [
+                {
+                  "filter": "genre=5d9c046c08fddd001f28ab9e",
+                  "id": "5d9c046c08fddd001f28ab9e",
+                  "key": "/library/categories/family",
+                  "ratingKey": "genre_5d9c046c08fddd001f28ab9e",
+                  "slug": "family",
+                  "tag": "Family",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c046c3c3f87001f33fbfc",
+                  "id": "5d9c046c3c3f87001f33fbfc",
+                  "key": "/library/categories/animation",
+                  "ratingKey": "genre_5d9c046c3c3f87001f33fbfc",
+                  "slug": "animation",
+                  "tag": "Animation",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c046c2192ba001f2ff6c3",
+                  "id": "5d9c046c2192ba001f2ff6c3",
+                  "key": "/library/categories/adventure",
+                  "ratingKey": "genre_5d9c046c2192ba001f2ff6c3",
+                  "slug": "adventure",
+                  "tag": "Adventure",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c046c705e7a001e6c8d99",
+                  "id": "5d9c046c705e7a001e6c8d99",
+                  "key": "/library/categories/comedy",
+                  "ratingKey": "genre_5d9c046c705e7a001e6c8d99",
+                  "slug": "comedy",
+                  "tag": "Comedy",
+                  "type": "hub",
+                  "context": "tag.genre"
+                }
+              ],
+              "source": "provider://tv.plex.provider.discover"
+            },
+            "score": 0.7
+          },
+          {
+            "Metadata": {
+              "addedAt": 1718496000,
+              "art": "https://image.tmdb.org/t/p/original/dANrjkGhM9F18aW4rOCal9UK3st.jpg",
+              "childCount": 2,
+              "duration": 240000,
+              "guid": "plex://show/667091302f902432f52bd596",
+              "key": "/library/metadata/667091302f902432f52bd596/children",
+              "leafCount": 31,
+              "originallyAvailableAt": "2024-06-16",
+              "ratingKey": "667091302f902432f52bd596",
+              "slug": "bluey-minisodes-1",
+              "thumb": "https://image.tmdb.org/t/p/original/xqHt3vc3iKnnp2yuMP2Y4RAZF1Q.jpg",
+              "title": "Bluey Minisodes",
+              "type": "show",
+              "year": 2024,
+              "Genre": [
+                {
+                  "filter": "genre=5d9c046c3c3f87001f33fbfc",
+                  "id": "5d9c046c3c3f87001f33fbfc",
+                  "key": "/library/categories/animation",
+                  "ratingKey": "genre_5d9c046c3c3f87001f33fbfc",
+                  "slug": "animation",
+                  "tag": "Animation",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c046c08fddd001f28ab9e",
+                  "id": "5d9c046c08fddd001f28ab9e",
+                  "key": "/library/categories/family",
+                  "ratingKey": "genre_5d9c046c08fddd001f28ab9e",
+                  "slug": "family",
+                  "tag": "Family",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c046c705e7a001e6c8d99",
+                  "id": "5d9c046c705e7a001e6c8d99",
+                  "key": "/library/categories/comedy",
+                  "ratingKey": "genre_5d9c046c705e7a001e6c8d99",
+                  "slug": "comedy",
+                  "tag": "Comedy",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c0501ba6eb9001fb9475f",
+                  "id": "5d9c0501ba6eb9001fb9475f",
+                  "key": "/library/categories/short",
+                  "ratingKey": "genre_5d9c0501ba6eb9001fb9475f",
+                  "slug": "short",
+                  "tag": "Short",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5d9c07ebcb3ffa001f1b0903",
+                  "id": "5d9c07ebcb3ffa001f1b0903",
+                  "key": "/library/categories/children",
+                  "ratingKey": "genre_5d9c07ebcb3ffa001f1b0903",
+                  "slug": "children",
+                  "tag": "Kids",
+                  "type": "hub",
+                  "originalTag": "Children",
+                  "context": "tag.genre"
+                }
+              ],
+              "source": "provider://tv.plex.provider.discover"
+            },
+            "score": 0.52
+          },
+          {
+            "Metadata": {
+              "addedAt": 1263168000,
+              "art": "https://image.tmdb.org/t/p/original/8f7jcqO11pM9lp8Fu1ZnyOD50zh.jpg",
+              "childCount": 3,
+              "duration": 1320000,
+              "guid": "plex://show/5d9c08344eefaa001f5d81cd",
+              "key": "/library/metadata/5d9c08344eefaa001f5d81cd/children",
+              "leafCount": 39,
+              "originallyAvailableAt": "2010-01-11",
+              "playableKey": "provider://tv.plex.provider.vod/library/metadata/5d9c08344eefaa001f5d81cd",
+              "ratingKey": "5d9c08344eefaa001f5d81cd",
+              "slug": "blue-mountain-state",
+              "thumb": "https://image.tmdb.org/t/p/original/dPWBuJZa9ARvDTvHBQnwcGic8ue.jpg",
+              "title": "Blue Mountain State",
+              "type": "show",
+              "year": 2010,
+              "Genre": [
+                {
+                  "filter": "genre=5d9c046c705e7a001e6c8d99",
+                  "id": "5d9c046c705e7a001e6c8d99",
+                  "key": "/library/categories/comedy",
+                  "ratingKey": "genre_5d9c046c705e7a001e6c8d99",
+                  "slug": "comedy",
+                  "tag": "Comedy",
+                  "type": "hub",
+                  "context": "tag.genre"
+                },
+                {
+                  "filter": "genre=5da05bf9370f98001f4ddd95",
+                  "id": "5da05bf9370f98001f4ddd95",
+                  "key": "/library/categories/sport",
+                  "ratingKey": "genre_5da05bf9370f98001f4ddd95",
+                  "slug": "sport",
+                  "tag": "Sport",
+                  "type": "hub",
+                  "context": "tag.genre"
+                }
+              ],
+              "source": "provider://tv.plex.provider.discover"
+            },
+            "score": 0.5
+          }
+        ]
+      }
+    ]
+  }
+}

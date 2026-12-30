@@ -1,0 +1,40 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://image.tmdb.org/t/p/original/dANrjkGhM9F18aW4rOCal9UK3st.jpg",
+        "banner": "https://metadata-static.plex.tv/4/cb525b2a0e/42eb66a799cc3f95632bd94edc4e0b5b.jpg",
+        "guid": "plex://show/667091302f902432f52bd596",
+        "key": "/library/metadata/667091302f902432f52bd596/children",
+        "ratingKey": "667091302f902432f52bd596",
+        "studio": "Ludo Studio",
+        "summary": "Bluey, an energetic Blue Heeler pup, brings her family into imaginative games unfolding in hilarious ways, weaving her neighborhood into her delightful world.",
+        "type": "show",
+        "addedAt": 1718496000,
+        "audienceRating": 8.5,
+        "audienceRatingImage": "imdb://image.rating",
+        "childCount": 2,
+        "contentRating": "TV-Y",
+        "duration": 240000,
+        "imdbRatingCount": 756,
+        "isContinuingSeries": true,
+        "lastEpisodeOriginallyAvailableAt": "2025-10-02",
+        "lastSeasonOriginallyAvailableAt": "2025-10-02",
+        "leafCount": 31,
+        "originallyAvailableAt": "2024-06-16",
+        "publicPagesURL": "https://watch.plex.tv/show/bluey-minisodes-1",
+        "slug": "bluey-minisodes-1",
+        "thumb": "https://image.tmdb.org/t/p/original/xqHt3vc3iKnnp2yuMP2Y4RAZF1Q.jpg",
+        "title": "Bluey Minisodes",
+        "userState": false,
+        "year": 2024
+      }
+    ]
+  }
+}

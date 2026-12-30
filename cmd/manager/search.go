@@ -40,7 +40,9 @@ const searchSettingsEvery = 5 * time.Second
 // DiscoverSearchConfig is the proxy's part in a search of the library: the
 // titles of Plex's cloud catalogue the library lacks, added to the server's
 // own answer for the accounts Plex gives no cloud search (every managed
-// account of a Plex Home; pkg/plex/search).
+// account of a Plex Home; pkg/plex/search). An account is shown those its
+// share lets it be shown: a title whose content rating the share, or the
+// restriction profile the account is under, does not allow is not added.
 type DiscoverSearchConfig struct {
 	// Mode is "off" (the default: searches are not looked at), "observe"
 	// (every search still goes to Plex; the proxy counts which apps ask
@@ -51,13 +53,8 @@ type DiscoverSearchConfig struct {
 	// Accounts is who add adds the titles for: "managed" (the default:
 	// the managed accounts of the owner's Plex Home alone; owner,
 	// 2026-12-30: "Only managed accounts") or "everyone" (every account
-	// but the owner's).
+	// plex.tv lists for the server but the owner's).
 	Accounts string `mapstructure:"accounts"`
-	// RestrictionProfiles has a managed account under a restriction
-	// profile (Younger Kid, Older Kid, Teen) take the titles too. Off
-	// unless set: the cloud's titles carry no content rating, so such an
-	// account would be shown everything the words match.
-	RestrictionProfiles bool `mapstructure:"restrictionProfiles"`
 }
 
 func loadDiscoverSearch(v *viper.Viper) (DiscoverSearchConfig, error) {
@@ -110,6 +107,15 @@ type searchFileMark struct {
 	target  string
 }
 
+// rule is what the settings have a search do. blocked is a deployment kept
+// away from Plex's own services: there nothing is added.
+func (c DiscoverSearchConfig) rule(blocked bool) plexsearch.Rule {
+	return plexsearch.Rule{
+		Add:      c.Mode == discoverSearchAdd && !blocked,
+		Everyone: c.Accounts == discoverSearchEveryone,
+	}
+}
+
 func (s *searchSettings) current() DiscoverSearchConfig {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -143,7 +149,7 @@ func (s *searchSettings) current() DiscoverSearchConfig {
 	}
 	s.bad = false
 	if next != s.cur {
-		s.log.Info(discoverSearchKey+" changed", "mode", next.Mode, "accounts", next.Accounts, "restrictionProfiles", next.RestrictionProfiles)
+		s.log.Info(discoverSearchKey+" changed", "mode", next.Mode, "accounts", next.Accounts)
 		s.cur = next
 	}
 	return s.cur
@@ -164,8 +170,7 @@ func (m *Manager) searchDiverter(ctx context.Context, plexAddr string) proxy.Div
 //
 // Whether searches are looked at is decided at the start: with a divert,
 // the proxy ends TLS. What the divert does then follows the config file:
-// mode (off leaves every search to Plex, uncounted), accounts and
-// restrictionProfiles.
+// mode (off leaves every search to Plex, uncounted) and accounts.
 //
 // Every pod's proxy asks the cloud, lease or no lease. The lease keeps one
 // pod on plex.tv because every pod shares the server's identity
@@ -187,15 +192,8 @@ func (m *Manager) searchDiverterWith(ctx context.Context, plexAddr string, reg p
 	}
 	settings := &searchSettings{path: m.Config.ConfigFile, every: searchSettingsEvery, log: log, cur: start}
 	cfg := plexsearch.Config{
-		Plex: plexAddr,
-		Rule: func() plexsearch.Rule {
-			now := settings.current()
-			return plexsearch.Rule{
-				Add:                 now.Mode == discoverSearchAdd && !blocked,
-				Everyone:            now.Accounts == discoverSearchEveryone,
-				RestrictionProfiles: now.RestrictionProfiles,
-			}
-		},
+		Plex:    plexAddr,
+		Rule:    func() plexsearch.Rule { return settings.current().rule(blocked) },
 		Owner:   m.onlineToken,
 		Metrics: plexsearch.NewMetrics(reg),
 		Logger:  log,
@@ -210,7 +208,7 @@ func (m *Manager) searchDiverterWith(ctx context.Context, plexAddr string, reg p
 		log.Error("searches are left to Plex", "err", err)
 		return nil
 	}
-	log.Info("searches of the library are looked at", "mode", start.Mode, "accounts", start.Accounts, "restrictionProfiles", start.RestrictionProfiles)
+	log.Info("searches of the library are looked at", "mode", start.Mode, "accounts", start.Accounts)
 	return func(ctx context.Context, req *http.Request) (*http.Response, bool) {
 		if settings.current().Mode == discoverSearchOff {
 			return nil, false

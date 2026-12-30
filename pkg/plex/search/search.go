@@ -25,8 +25,18 @@
 //
 // Who gains the titles is a Rule: the managed accounts of the owner's Plex
 // Home alone unless it says otherwise (owner, 2026-12-30: "Only managed
-// accounts"), told by the token a search carries (pkg/plex/accounts), and
-// of those not one under a restriction profile unless the rule says so.
+// accounts"), told by the token a search carries (pkg/plex/accounts).
+//
+// An account is shown of the cloud what its share lets it be shown of the
+// library (owner, 2026-12-30: "We should filter the results based on the
+// content rating settings for a managed user"). plex.tv writes a share's
+// limits, a restriction profile's among them, as the content ratings it
+// allows or leaves out; the cloud's search does not say a title's rating,
+// but its page of one title does, to anyone (GET /library/metadata/{id}
+// with no token and no parameter: a parameter, or a second id, is answered
+// 401). So for an account with such a limit each title's rating is read
+// there and kept, and a title whose rating the share does not allow, or
+// whose rating could not be read, is not added.
 package search
 
 import (
@@ -90,6 +100,17 @@ const (
 	// heldPage is the most rows asked of Plex for the titles it may hold:
 	// a title can be held more than once (two libraries, two editions).
 	heldPage = 200
+
+	// metadataPath is the cloud's page of one title, where its content
+	// rating is; titleBody caps one (26 KiB for a film with a long cast).
+	metadataPath = "/library/metadata/"
+	titleBody    = 1 << 20
+	// ratingFor is how long a title's content rating is kept, unratedFor
+	// one the cloud gave none for (a film not out yet gets one), and
+	// ratingSize how many are kept.
+	ratingFor  = 24 * time.Hour
+	unratedFor = time.Hour
+	ratingSize = 4096
 )
 
 // What became of a search, the metric's result label.
@@ -108,11 +129,9 @@ const (
 	// one of the owner's Plex Home: a friend's, whose app asks the cloud
 	// itself.
 	ResultNotManaged = "not_managed"
-	// ResultRestrictionProfile: the search is a managed account's that is
-	// under a restriction profile, and those are left out.
-	ResultRestrictionProfile = "restriction_profile"
 	// ResultUnknown: whose the search's token is is not known (plex.tv's
-	// list does not name it, or has not been read), so it gains nothing.
+	// list does not name it, or has not been read), and so neither is what
+	// that account may be shown: it gains nothing.
 	ResultUnknown = "unknown"
 	// ResultNotTitles: the search names no words, or asks for neither
 	// movies nor shows.
@@ -130,6 +149,20 @@ const (
 	// ResultCheckFailed: Plex did not say which of the cloud's titles the
 	// library holds, so none was added.
 	ResultCheckFailed = "check_failed"
+)
+
+// Why a title the library lacks was not added, the withheld metric's
+// reason label.
+const (
+	// WithheldRating: the account's share does not allow the title's
+	// content rating.
+	WithheldRating = "rating"
+	// WithheldUnrated: the share allows only some ratings and the title
+	// has none, or its rating could not be read.
+	WithheldUnrated = "unrated"
+	// WithheldLabel: the share shows only what carries a label, and no
+	// title outside the library carries one.
+	WithheldLabel = "label"
 )
 
 var (
@@ -171,16 +204,13 @@ type Rule struct {
 	// Add has the titles added at all; without it searches are only
 	// counted.
 	Add bool
-	// Everyone has them added for every account but the owner's, known or
-	// not. Without it they are added for the managed accounts of the
-	// owner's Plex Home alone, which are the ones Plex gives no cloud
-	// search, and an account that is not known gets none.
+	// Everyone has them added for every account but the owner's. Without
+	// it they are added for the managed accounts of the owner's Plex Home
+	// alone, which are the ones Plex gives no cloud search. Either way an
+	// account that is not known gets none: what it may be shown is not
+	// known either. (With no directory of accounts at all, Config.Who nil,
+	// Everyone is every search.)
 	Everyone bool
-	// RestrictionProfiles has them added for a managed account under a
-	// restriction profile too (Younger Kid, Older Kid, Teen). The cloud's
-	// titles carry no content rating to hold one back by, so such an
-	// account is shown everything the words match.
-	RestrictionProfiles bool
 }
 
 // Search is the proxy's part in a search of the library.
@@ -193,13 +223,22 @@ type Search struct {
 	// not asked.
 	failed    int
 	downUntil time.Time
-	now       func() time.Time
+	// ratings are the content ratings read of the cloud's titles, by id.
+	ratings map[string]rated
+	now     func() time.Time
 }
 
-// title is one of the cloud's, as it wrote it.
+// title is one of the cloud's, as it wrote it: its guid, its kind (movie
+// or show) and the id of its page.
 type title struct {
-	guid string
-	raw  json.RawMessage
+	guid, kind, key string
+	raw             json.RawMessage
+}
+
+// rated is a title's content rating as the cloud gave it; empty is none.
+type rated struct {
+	at     time.Time
+	rating string
 }
 
 type cached struct {
@@ -241,7 +280,7 @@ func New(c Config) (*Search, error) {
 			IdleConnTimeout:     time.Minute,
 		}}
 	}
-	return &Search{cfg: c, cache: map[string]cached{}, now: time.Now}, nil
+	return &Search{cfg: c, cache: map[string]cached{}, ratings: map[string]rated{}, now: time.Now}, nil
 }
 
 // Divert is the proxy's Divert for a search. It claims a search of the
@@ -283,18 +322,24 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		s.done(ctx, who, ResultNotJSON, 0)
 		return nil, false
 	}
-	if left := s.leftOut(param(req, q, "X-Plex-Token"), rule); left != "" {
+	account, left := s.leftOut(param(req, q, "X-Plex-Token"), rule)
+	if left != "" {
 		s.done(ctx, who, left, 0)
 		return nil, false
 	}
 
-	// The cloud is asked while Plex is.
+	// The cloud is asked while Plex is: for its titles, and then for the
+	// rating of each when the account's share has a say in that. Both
+	// within the one wait a search has for the cloud.
 	found := make(chan []title, 1)
 	go func() {
+		ctx, cancel := context.WithTimeout(ctx, cloudTimeout)
+		defer cancel()
 		titles, err := s.cloud(ctx, words, types, param(req, q, "X-Plex-Language"))
 		if err != nil {
 			s.cfg.Logger.DebugContext(ctx, "the cloud catalogue did not answer a search", "err", err)
 		}
+		s.rate(ctx, account, titles)
 		found <- titles
 	}()
 	body, header, ok := s.plex(ctx, req, req.URL.RequestURI())
@@ -311,7 +356,7 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		s.done(ctx, who, ResultCloudFailed, 0)
 		return answer(req, header, body), true
 	}
-	out, added, result := s.add(ctx, req, q, body, titles)
+	out, added, result := s.add(ctx, req, q, body, account, titles)
 	s.done(ctx, who, result, added)
 	return answer(req, header, out), true
 }
@@ -348,12 +393,13 @@ func titleTypes(searchTypes string) string {
 	return strings.Join(out, ",")
 }
 
-// leftOut is why the search that carries token gains nothing under rule,
-// as a result; empty when it gains the cloud's titles.
-func (s *Search) leftOut(token string, rule Rule) string {
+// leftOut is whose the search that carries token is, and why it gains
+// nothing under rule, as a result; empty when it gains the cloud's titles,
+// those the account may be shown.
+func (s *Search) leftOut(token string, rule Rule) (plexaccounts.Account, string) {
 	if s.cfg.Owner != nil && token != "" {
 		if own := s.cfg.Owner(); own != "" && subtle.ConstantTimeCompare([]byte(token), []byte(own)) == 1 {
-			return ResultOwner
+			return plexaccounts.Account{Owner: true}, ResultOwner
 		}
 	}
 	var (
@@ -365,17 +411,148 @@ func (s *Search) leftOut(token string, rule Rule) string {
 	}
 	switch {
 	case known && account.Owner:
-		return ResultOwner
+		return account, ResultOwner
+	case !known && (s.cfg.Who != nil || !rule.Everyone):
+		return account, ResultUnknown
 	case rule.Everyone:
-		return ""
-	case !known:
-		return ResultUnknown
+		return account, ""
 	case !account.Managed:
-		return ResultNotManaged
-	case account.Profile != "" && !rule.RestrictionProfiles:
-		return ResultRestrictionProfile
+		return account, ResultNotManaged
 	}
-	return ""
+	return account, ""
+}
+
+// limits are what account's share lets it be shown of a title of kind.
+func limits(account plexaccounts.Account, kind string) plexaccounts.Limits {
+	if kind == "show" {
+		return account.Shows
+	}
+	return account.Movies
+}
+
+// rate reads, from the cloud, the content rating of each of titles that
+// account's share holds to one and that is not kept already; all at once,
+// since each is a request of its own. One that cannot be read is not kept:
+// the title is then not added.
+func (s *Search) rate(ctx context.Context, account plexaccounts.Account, titles []title) {
+	var ask []title
+	s.mu.Lock()
+	down := s.now().Before(s.downUntil)
+	for _, t := range titles {
+		if _, kept := s.ratingKept(t.key); !kept && t.key != "" && limits(account, t.kind).NeedsRating() {
+			ask = append(ask, t)
+		}
+	}
+	s.mu.Unlock()
+	if len(ask) == 0 || down {
+		return
+	}
+	var (
+		wg     sync.WaitGroup
+		failed error
+		once   sync.Once
+	)
+	for _, t := range ask {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rating, err := s.askRating(ctx, t.key)
+			if err != nil {
+				once.Do(func() { failed = err })
+				return
+			}
+			s.mu.Lock()
+			if len(s.ratings) >= ratingSize {
+				clear(s.ratings)
+			}
+			s.ratings[t.key] = rated{at: s.now(), rating: rating}
+			s.mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if failed != nil {
+		s.cfg.Logger.DebugContext(ctx, "the cloud catalogue did not give a title's content rating", "err", failed)
+		s.cfg.CloudClient.CloseIdleConnections()
+	}
+}
+
+// ratingKept is the content rating kept for the cloud's title key; false
+// when none is, or the one kept is old. The caller holds s.mu.
+func (s *Search) ratingKept(key string) (string, bool) {
+	r, ok := s.ratings[key]
+	switch {
+	case !ok:
+		return "", false
+	case r.rating == "":
+		return "", s.now().Sub(r.at) < unratedFor
+	}
+	return r.rating, s.now().Sub(r.at) < ratingFor
+}
+
+// askRating asks the cloud for the content rating of its title key: empty
+// when the title has none. Nothing goes with the question: with a token it
+// would be the account's own page, and with any parameter the cloud wants
+// a token.
+func (s *Search) askRating(ctx context.Context, key string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.Cloud+metadataPath+url.PathEscape(key), nil)
+	if err != nil {
+		return "", errCloudRequest
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := s.cfg.CloudClient.Do(req)
+	if err != nil {
+		var asked *url.Error
+		if errors.As(err, &asked) {
+			err = asked.Err
+		}
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, titleBody+1))
+	switch {
+	case err != nil:
+		return "", err
+	case resp.StatusCode != http.StatusOK:
+		return "", fmt.Errorf("%w: status %d", errCloudAnswer, resp.StatusCode)
+	case len(body) > titleBody:
+		return "", fmt.Errorf("%w: longer than %d bytes", errCloudAnswer, titleBody)
+	}
+	var doc struct {
+		MediaContainer *struct {
+			Metadata []struct {
+				RatingKey     string `json:"ratingKey"`
+				ContentRating string `json:"contentRating"`
+			} `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	if json.Unmarshal(body, &doc) != nil || doc.MediaContainer == nil || len(doc.MediaContainer.Metadata) != 1 || doc.MediaContainer.Metadata[0].RatingKey != key {
+		return "", fmt.Errorf("%w: not the title's page", errCloudAnswer)
+	}
+	return strings.TrimSpace(doc.MediaContainer.Metadata[0].ContentRating), nil
+}
+
+// shown reports whether account may be shown the cloud's title t, and why
+// not, as a withheld reason.
+func (s *Search) shown(account plexaccounts.Account, t title) (bool, string) {
+	l := limits(account, t.kind)
+	if l.NeedsLabel() {
+		return false, WithheldLabel
+	}
+	if !l.NeedsRating() {
+		return true, ""
+	}
+	s.mu.Lock()
+	rating, kept := s.ratingKept(t.key)
+	s.mu.Unlock()
+	switch {
+	case !kept:
+		return false, WithheldUnrated
+	case l.Allows(rating):
+		return true, ""
+	case rating == "":
+		return false, WithheldUnrated
+	}
+	return false, WithheldRating
 }
 
 // plex asks Plex uri as the caller of from asked it: its headers, its host,
@@ -497,6 +674,15 @@ type result struct {
 	} `json:"Metadata"`
 }
 
+// page is the id of the cloud's page of one of its titles, which the cloud
+// writes as the title's ratingKey. (Plex's own rows have a ratingKey too,
+// of another kind; it is not read.)
+type page struct {
+	Metadata struct {
+		RatingKey string `json:"ratingKey"`
+	} `json:"Metadata"`
+}
+
 // cloudTitles is the movies and shows of the cloud's answer, each as
 // written; false when the body is not a search answer.
 func cloudTitles(body []byte) ([]title, bool) {
@@ -525,18 +711,22 @@ func cloudTitles(body []byte) ([]title, bool) {
 				continue
 			}
 			if !slices.ContainsFunc(titles, func(t title) bool { return t.guid == r.Metadata.GUID }) {
-				titles = append(titles, title{guid: r.Metadata.GUID, raw: raw})
+				// A title with no page id is one whose rating cannot be
+				// read: it is added only for an account no rating limits.
+				var p page
+				_ = json.Unmarshal(raw, &p)
+				titles = append(titles, title{guid: r.Metadata.GUID, kind: r.Metadata.Type, key: p.Metadata.RatingKey, raw: raw})
 			}
 		}
 	}
 	return titles, true
 }
 
-// add is Plex's answer with the titles the caller's library lacks added:
-// the answer, how many it gained, and what became of the search. An answer
-// it cannot read, and a library it cannot ask, leave the answer as Plex
-// wrote it.
-func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body []byte, titles []title) ([]byte, int, string) {
+// add is Plex's answer with the titles the caller's library lacks, and
+// account may be shown, added: the answer, how many it gained, and what
+// became of the search. An answer it cannot read, and a library it cannot
+// ask, leave the answer as Plex wrote it.
+func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body []byte, account plexaccounts.Account, titles []title) ([]byte, int, string) {
 	var doc, mc map[string]json.RawMessage
 	if json.Unmarshal(body, &doc) != nil || json.Unmarshal(doc["MediaContainer"], &mc) != nil {
 		return body, 0, ResultNotJSON
@@ -569,10 +759,15 @@ func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body 
 	}
 	added := 0
 	for _, t := range lacking {
-		if !held[t.guid] {
-			results = append(results, t.raw)
-			added++
+		if held[t.guid] {
+			continue
 		}
+		if ok, why := s.shown(account, t); !ok {
+			s.cfg.Metrics.withhold(why)
+			continue
+		}
+		results = append(results, t.raw)
+		added++
 	}
 	if added == 0 {
 		return body, 0, ResultNone

@@ -1,0 +1,41 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://metadata-static.plex.tv/9/gracenote/91f9126506a5e4f63287a54dcba47c0c.jpg",
+        "guid": "plex://movie/65d514b7e0e20b8c84ece2f6",
+        "isTopWatchlisted": true,
+        "key": "/library/metadata/65d514b7e0e20b8c84ece2f6",
+        "primaryExtraKey": "/library/metadata/65d514b7e0e20b8c84ece2f6/extras/6a4f78f39208e1e07a6352f9",
+        "rating": 7.7,
+        "ratingKey": "65d514b7e0e20b8c84ece2f6",
+        "studio": "Legendary Pictures",
+        "summary": "Emperor Paul Atreides faces the fallout from his ascent to power as political plots and a galaxy-wide holy war endanger the future only he can see.",
+        "tagline": "The epic conclusion.",
+        "type": "movie",
+        "addedAt": 1797292800,
+        "audienceRating": 8.8,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "budget": 250000000,
+        "contentRating": "PG-13",
+        "duration": 9060000,
+        "imdbRatingCount": 123027,
+        "originallyAvailableAt": "2026-12-15",
+        "publicPagesURL": "https://watch.plex.tv/movie/dune-part-three-2026",
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "revenue": 348772876,
+        "slug": "dune-part-three-2026",
+        "thumb": "https://metadata-static.plex.tv/3/gracenote/3a82e5242ad73bc6ff04ac6ed1dbcb5e.jpg",
+        "title": "Dune: Part Three",
+        "userState": false,
+        "year": 2026
+      }
+    ]
+  }
+}

@@ -8,7 +8,9 @@
 // reads to check a token it has not seen), each one that is not the owner's
 // with the account it was made for; and the members of the owner's Plex
 // Home (GET /api/v2/home/users) say which of those accounts are managed
-// ones and which are under a restriction profile. On the owner's server,
+// ones and which are under a restriction profile. The token list also holds
+// each share's filters, which is where plex.tv writes what an account may be
+// shown: the ratings a restriction profile allows too. On the owner's server,
 // 2026-12-30: 18 device tokens of the owner's, and a server token each for
 // four managed Home members and one friend; the token a managed member's
 // app sent the server was the one listed for that member.
@@ -69,6 +71,10 @@ type Account struct {
 	// Profile is the restriction profile the Home's admin put the account
 	// under (little_kid, older_kid, teen); empty for none.
 	Profile string
+	// Movies and Shows are what the account's share lets it be shown of
+	// each kind: plex.tv's filterAll with filterMovies, and with
+	// filterTelevision. The owner has none.
+	Movies, Shows Limits
 }
 
 // Directory keeps the accounts by token. Run reads the lists; Lookup never
@@ -187,6 +193,11 @@ type listed struct {
 	Invited  *struct {
 		ID int64 `json:"id"`
 	} `json:"invited"`
+	Settings *struct {
+		All    string `json:"filterAll"`
+		Movies string `json:"filterMovies"`
+		Shows  string `json:"filterTelevision"`
+	} `json:"settings"`
 }
 
 // home is the owner's Plex Home, as far as it is read.
@@ -239,6 +250,9 @@ func (d *Directory) Refresh(ctx context.Context) (int, error) {
 			}
 			m := byID[t.Invited.ID]
 			a.ID, a.Managed, a.Profile = t.Invited.ID, m.managed, m.profile
+			if set := t.Settings; set != nil {
+				a.Movies, a.Shows = ParseLimits(set.All, set.Movies), ParseLimits(set.All, set.Shows)
+			}
 		}
 		byToken[sha256.Sum256([]byte(t.Token))] = a
 	}

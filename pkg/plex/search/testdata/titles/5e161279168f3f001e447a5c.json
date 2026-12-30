@@ -1,0 +1,45 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://image.tmdb.org/t/p/original/lBoHzOgft2QfpjkVVvZCqeM4ttT.jpg",
+        "banner": "https://metadata-static.plex.tv/6/cb525b2a0e/6427c625a9d30bd07bc46c1f652b62cc.jpg",
+        "guid": "plex://show/5e161279168f3f001e447a5c",
+        "key": "/library/metadata/5e161279168f3f001e447a5c/children",
+        "primaryExtraKey": "/library/metadata/5e161279168f3f001e447a5c/extras/664536e7ed965117c143d40b",
+        "rating": 6.4,
+        "ratingKey": "5e161279168f3f001e447a5c",
+        "studio": "Legendary Television",
+        "summary": "Ten thousand years before Paul Atreides joined the Fremen to lead an uprising on Arrakis to take down House Harkonnen, two sisters (Valya and Tula Harkonnen) create the mysterious all-female order called the Bene Gesserit. In Dune Prophecy, the siblings combat forces that threaten the future of humankind.",
+        "tagline": "Power lies in the shadows.",
+        "type": "show",
+        "addedAt": 1731801600,
+        "audienceRating": 6.3,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "childCount": 2,
+        "contentRating": "TV-MA",
+        "duration": 3600000,
+        "imdbRatingCount": 73564,
+        "isContinuingSeries": true,
+        "lastEpisodeOriginallyAvailableAt": "2024-12-22",
+        "lastSeasonOriginallyAvailableAt": "2024-11-17",
+        "leafCount": 31,
+        "originallyAvailableAt": "2024-11-17",
+        "publicPagesURL": "https://watch.plex.tv/show/dune-prophecy",
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "slug": "dune-prophecy",
+        "theme": "https://tvthemes.plexapp.com/5e161279168f3f001e447a5c.mp3?verify=1798502400-asg0iYAB7EGV75hi4V7vhPpNG_FGjl3reDI6Rxn1mT8",
+        "thumb": "https://image.tmdb.org/t/p/original/oWVohNsxkxA3u92EzRo8fTuXIS0.jpg",
+        "title": "Dune: Prophecy",
+        "userState": false,
+        "year": 2024
+      }
+    ]
+  }
+}

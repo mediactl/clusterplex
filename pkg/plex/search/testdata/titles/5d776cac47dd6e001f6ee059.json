@@ -1,0 +1,44 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://metadata-static.plex.tv/4/gracenote/4e6cbb4ed793f3afa9add250e54a302a.jpg",
+        "banner": "https://metadata-static.plex.tv/1/cb525b2a0e/12419fc19f782b5a312a6c0a5ef7f309.jpg",
+        "guid": "plex://movie/5d776cac47dd6e001f6ee059",
+        "isTopRated": true,
+        "isTopWatchlisted": true,
+        "key": "/library/metadata/5d776cac47dd6e001f6ee059",
+        "primaryExtraKey": "/library/metadata/5d776cac47dd6e001f6ee059/extras/620427be133b2900559ccaa1",
+        "rating": 8.3,
+        "ratingKey": "5d776cac47dd6e001f6ee059",
+        "studio": "Legendary Pictures",
+        "summary": "Paul Atreides, a brilliant and gifted young man born into a great destiny beyond his understanding, must travel to the most dangerous planet in the universe to ensure the future of his family and his people. As malevolent forces explode into conflict over the planet's exclusive supply of the most precious resource in existence - a commodity capable of unlocking humanity's greatest potential - only those who can conquer their fear will survive.",
+        "tagline": "It begins.",
+        "type": "movie",
+        "addedAt": 1631664000,
+        "audienceRating": 9,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "budget": 165000000,
+        "contentRating": "PG-13",
+        "duration": 9324000,
+        "imdbRatingCount": 1136137,
+        "originalTitle": "Dune: Part One",
+        "originallyAvailableAt": "2021-09-15",
+        "publicPagesURL": "https://watch.plex.tv/movie/dune-2021",
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "revenue": 422587209,
+        "slug": "dune-2021",
+        "thumb": "https://metadata-static.plex.tv/8/gracenote/8a557d3d98fe2d8969bfd17e5c21cadc.jpg",
+        "title": "Dune",
+        "userState": false,
+        "year": 2021
+      }
+    ]
+  }
+}

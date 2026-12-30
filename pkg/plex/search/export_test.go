@@ -12,3 +12,10 @@ const (
 	DownAfter = downAfter
 	DownFor   = downFor
 )
+
+// RatingFor is how long a title's content rating is kept, and UnratedFor
+// one the cloud gave none for.
+const (
+	RatingFor  = ratingFor
+	UnratedFor = unratedFor
+)

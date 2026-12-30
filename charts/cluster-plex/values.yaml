@@ -291,21 +291,27 @@ plex:
     # words, a title or a token.
     #
     # Whether searches are looked at (off or not) is read at the manager's
-    # start. Past that the three values follow this file within a minute
-    # or so with no restart: off then leaves every search to Plex.
+    # start. Past that the two values follow this file within a minute or
+    # so with no restart: off then leaves every search to Plex.
     mode: "off"
     # Who add adds the titles for. managed: the managed accounts of the
     # owner's Plex Home alone, the ones Plex gives no cloud search; an
     # account is told by the token its request carries, from plex.tv's
     # list of the tokens with access to the server and the Home's members
     # (read by the plex.tv lease holder every 15 minutes), and one that is
-    # not known gets none. everyone: every account but the owner's.
+    # not known gets none. everyone: every account plex.tv lists for the
+    # server but the owner's.
+    #
+    # An account is shown of the cloud what its share lets it be shown of
+    # the library: plex.tv writes a share's filters, and a restriction
+    # profile (Younger Kid, Older Kid, Teen) as the content ratings it
+    # allows, in that same list. For an account so limited the manager
+    # reads each title's rating from the cloud's page of it (no token; kept
+    # a day) and adds only a title whose rating the share allows; under a
+    # list of allowed ratings a title with no rating is not added, as Plex
+    # shows such an account no title of the library's without one
+    # (clusterplex_search_titles_withheld_total: reason).
     accounts: "managed"
-    # Whether a managed account under a restriction profile (Younger Kid,
-    # Older Kid, Teen) takes the titles too. The cloud's titles carry no
-    # content rating to hold one back by: such an account would be shown
-    # the title and poster of everything the words match.
-    restrictionProfiles: false
   # A Secret holding a plex.tv claim code (https://plex.tv/claim) under
   # claimSecret.key, exchanged for the server's token at the next start when
   # the server has none or, with plex.clustarr.tokenSecret, when the code is

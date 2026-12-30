@@ -1,0 +1,44 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://image.tmdb.org/t/p/original/8f7jcqO11pM9lp8Fu1ZnyOD50zh.jpg",
+        "banner": "https://metadata-static.plex.tv/4/cb525b2a0e/431513ce1345b0e938ecea558c293ad8.jpg",
+        "guid": "plex://show/5d9c08344eefaa001f5d81cd",
+        "isTopWatchlisted": true,
+        "key": "/library/metadata/5d9c08344eefaa001f5d81cd/children",
+        "ratingKey": "5d9c08344eefaa001f5d81cd",
+        "studio": "Varsity Pictures",
+        "summary": "Blue Mountain State follows Alex Moran, an underachieving backup quarterback for one of college football's winningest programs, and his awkward best friend Sammy through their college years as they try to balance partying, girls, football, and occasionally school.",
+        "tagline": "Go long. Go deep. Go state!",
+        "type": "show",
+        "addedAt": 1263168000,
+        "audienceRating": 8.7,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "availabilityId": "6b119aadfbcb5cfc89f73b4d",
+        "childCount": 3,
+        "contentRating": "TV-MA",
+        "duration": 1320000,
+        "imdbRatingCount": 65619,
+        "lastEpisodeOriginallyAvailableAt": "2011-11-30",
+        "lastSeasonOriginallyAvailableAt": "2011-09-21",
+        "leafCount": 39,
+        "originallyAvailableAt": "2010-01-11",
+        "playableKey": "provider://tv.plex.provider.vod/library/metadata/5d9c08344eefaa001f5d81cd",
+        "publicPagesURL": "https://watch.plex.tv/show/blue-mountain-state",
+        "slug": "blue-mountain-state",
+        "theme": "https://tvthemes.plexapp.com/5d9c08344eefaa001f5d81cd.mp3?verify=1798502400-C7SuJXQrd2_j38Ai9JgQ19DilRAFwxhjc4hAgcNioHE",
+        "thumb": "https://image.tmdb.org/t/p/original/dPWBuJZa9ARvDTvHBQnwcGic8ue.jpg",
+        "title": "Blue Mountain State",
+        "userState": false,
+        "year": 2010
+      }
+    ]
+  }
+}

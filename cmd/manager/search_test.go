@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plexaccounts "github.com/mediactl/clusterplex/pkg/plex/accounts"
+	plexsearch "github.com/mediactl/clusterplex/pkg/plex/search"
 )
 
 // plex.discoverSearch.mode is off unless set: a chart that does not know
@@ -46,9 +47,10 @@ func TestDiscoverSearchIsOffAndForManagedAccountsUnlessSet(t *testing.T) {
 			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone},
 		},
 		{
-			"add with the restriction profiles",
+			// Chart 0.6.17 wrote the key, for a switch that is no more.
+			"add, with a key this manager does not know",
 			map[string]any{"mode": "add", "restrictionprofiles": true},
-			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged, RestrictionProfiles: true},
+			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,7 +78,7 @@ func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
 		// by its size here; the kubelet's swap changes the link too.
 		require.NoError(t, os.Chtimes(path, time.Now(), time.Now().Add(time.Duration(len(body))*time.Second)))
 	}
-	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"managed\"\n    restrictionProfiles: false\n")
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"managed\"\n")
 	v := viper.New()
 	v.SetConfigFile(path)
 	require.NoError(t, v.ReadInConfig())
@@ -85,15 +87,15 @@ func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
 	s := &searchSettings{path: path, log: slog.New(slog.DiscardHandler), cur: start}
 	require.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged}, s.current())
 
-	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"managed\"\n    restrictionProfiles: true\n")
-	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged, RestrictionProfiles: true}, s.current())
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"everyone\"\n")
+	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, s.current())
 
 	write("plex:\n  discoverSearch:\n    mode: \"sideways\"\n")
 	assert.Equal(t, discoverSearchAdd, s.current().Mode, "a mode that is none keeps the last settings")
 	write("plex: [not, a, map\n")
 	assert.Equal(t, discoverSearchAdd, s.current().Mode, "and so does a file that does not parse")
 	require.NoError(t, os.Remove(path))
-	assert.True(t, s.current().RestrictionProfiles, "and one that is gone")
+	assert.Equal(t, discoverSearchEveryone, s.current().Accounts, "and one that is gone")
 
 	write("plex:\n  discoverSearch:\n    mode: \"off\"\n")
 	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchOff, Accounts: discoverSearchManaged}, s.current(), "off is the switch that needs no restart")
@@ -103,6 +105,29 @@ func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
 	// With no file the settings are the ones the manager started with.
 	none := &searchSettings{log: slog.New(slog.DiscardHandler), cur: start}
 	assert.Equal(t, start, none.current())
+}
+
+// What the settings have a search do: titles are added in add alone, and
+// not by a deployment kept away from Plex's own services; every account
+// plex.tv lists gains them under everyone alone.
+func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cfg     DiscoverSearchConfig
+		blocked bool
+		want    plexsearch.Rule
+	}{
+		{"off", DiscoverSearchConfig{Mode: discoverSearchOff, Accounts: discoverSearchManaged}, false, plexsearch.Rule{}},
+		{"observe", DiscoverSearchConfig{Mode: discoverSearchObserve, Accounts: discoverSearchManaged}, false, plexsearch.Rule{}},
+		{"add", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged}, false, plexsearch.Rule{Add: true}},
+		{"add for everyone", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Add: true, Everyone: true}},
+		{"add, kept away from Plex's services", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, true, plexsearch.Rule{Everyone: true}},
+		{"observe for everyone", DiscoverSearchConfig{Mode: discoverSearchObserve, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Everyone: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, tc.cfg.rule(tc.blocked))
+		})
+	}
 }
 
 // The diverter by mode. off watches nothing. observe counts a search and
@@ -169,7 +194,8 @@ func TestSearchDiverterByMode(t *testing.T) {
 // The accounts are read through the manager's own plex.tv relay, as the
 // diverter reads them: the two lists are on the relay's routes, asked of
 // plex.tv with the server's own token by the lease holder, and a token
-// plex.tv lists for a managed member of the Home is that member's.
+// plex.tv lists for a managed member of the Home is that member's, with
+// what its share's filters let it be shown.
 func TestTheAccountsAreReadThroughThePlexTVRelay(t *testing.T) {
 	var asked []string
 	tv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +205,10 @@ func TestTheAccountsAreReadThroughThePlexTVRelay(t *testing.T) {
 		case "/api/v2/server/access_tokens":
 			_ = json.NewEncoder(w).Encode([]map[string]any{
 				{"type": "device", "token": "an-owners-device", "owned": true, "tokenDisabled": false},
-				{"type": "server", "token": "a-managed-members", "owned": false, "invited": map[string]any{"id": 11}},
+				{
+					"type": "server", "token": "a-managed-members", "owned": false, "invited": map[string]any{"id": 11},
+					"settings": map[string]any{"filterAll": nil, "filterMovies": "contentRating=G%2CTV-G", "filterTelevision": "label!=A+label"},
+				},
 			})
 		case "/api/v2/home/users":
 			_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"id": 11, "restricted": true, "restrictionProfile": nil}}})
@@ -203,7 +232,7 @@ func TestTheAccountsAreReadThroughThePlexTVRelay(t *testing.T) {
 	assert.Equal(t, 2, n)
 	a, known := accounts.Lookup("a-managed-members")
 	require.True(t, known)
-	assert.Equal(t, plexaccounts.Account{ID: 11, Managed: true}, a)
+	assert.Equal(t, plexaccounts.Account{ID: 11, Managed: true, Movies: plexaccounts.Limits{{AllowRatings: []string{"G", "TV-G"}}}}, a)
 	a, known = accounts.Lookup("an-owners-device")
 	require.True(t, known)
 	assert.True(t, a.Owner)

@@ -1,0 +1,41 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://metadata-static.plex.tv/8/gracenote/898ffb62345221423bd42da5a0d6b17e.jpg",
+        "banner": "https://assets.fanart.tv/fanart/dune-545ac724d91b5.jpg",
+        "guid": "plex://movie/5d7768273c3c2a001fbcb51a",
+        "key": "/library/metadata/5d7768273c3c2a001fbcb51a",
+        "primaryExtraKey": "/library/metadata/5d7768273c3c2a001fbcb51a/extras/62042113292498d40f9d47d4",
+        "rating": 3.7,
+        "ratingKey": "5d7768273c3c2a001fbcb51a",
+        "studio": "The De Laurentiis Company",
+        "summary": "In the year 10,191, the most precious substance in the universe is the spice Melange. The spice extends life. The spice expands consciousness. The spice is vital to space travel.  The spice exists on only one planet in the entire universe, the vast desert planet Arrakis, also known as Dune.  Its native inhabitants, the Fremen, have long held a prophecy that a man would come, a messiah who would lead them to true freedom.",
+        "tagline": "A world beyond your experience, beyond your imagination.",
+        "type": "movie",
+        "addedAt": 471830400,
+        "audienceRating": 6.5,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "budget": 40000000,
+        "contentRating": "PG-13",
+        "duration": 8160000,
+        "imdbRatingCount": 196499,
+        "originallyAvailableAt": "1984-12-14",
+        "publicPagesURL": "https://watch.plex.tv/movie/dune-1984",
+        "ratingImage": "rottentomatoes://image.rating.rotten",
+        "revenue": 31502434,
+        "slug": "dune-1984",
+        "thumb": "https://image.tmdb.org/t/p/original/ngUaHgSZGkKy1Izwjk7qwZLOC5A.jpg",
+        "title": "Dune",
+        "userState": false,
+        "year": 1984
+      }
+    ]
+  }
+}

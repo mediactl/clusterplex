@@ -1,0 +1,43 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "home",
+    "librarySectionTitle": "Discover",
+    "offset": 0,
+    "totalSize": 1,
+    "identifier": "tv.plex.provider.discover",
+    "size": 1,
+    "Metadata": [
+      {
+        "art": "https://image.tmdb.org/t/p/original/cJjFoJ0rv6W8T1FALjsi0rPgMUJ.jpg",
+        "banner": "https://metadata-static.plex.tv/4/cb525b2a0e/4a9d56f587c2ec85918573bcb5006d9b.jpg",
+        "guid": "plex://show/5d9c090e705e7a001e6e94d8",
+        "key": "/library/metadata/5d9c090e705e7a001e6e94d8/children",
+        "primaryExtraKey": "/library/metadata/5d9c090e705e7a001e6e94d8/extras/67aab2cbaf76dc102fb6f424",
+        "ratingKey": "5d9c090e705e7a001e6e94d8",
+        "studio": "Ludo Studio",
+        "summary": "Bluey follows the adventures of a lovable and inexhaustible six-year-old Blue Heeler puppy who lives with her dad, mum and four-year-old little sister, Bingo. In every episode, Bluey uses her limitless Blue Heeler energy to play elaborate games that unfold in unpredictable and hilarious ways.",
+        "tagline": "For real life?!",
+        "type": "show",
+        "addedAt": 1538352000,
+        "audienceRating": 8,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "childCount": 4,
+        "contentRating": "TV-Y",
+        "duration": 420000,
+        "imdbRatingCount": 50506,
+        "isContinuingSeries": true,
+        "lastEpisodeOriginallyAvailableAt": "2024-04-21",
+        "lastSeasonOriginallyAvailableAt": "2024-07-31",
+        "leafCount": 184,
+        "originallyAvailableAt": "2018-10-01",
+        "publicPagesURL": "https://watch.plex.tv/show/bluey-2018",
+        "slug": "bluey-2018",
+        "theme": "https://tvthemes.plexapp.com/5d9c090e705e7a001e6e94d8.mp3?verify=1798502400-BlgdD3y8hngItm0yenjkjYVre_MeJHShV8_MPtBWyRY",
+        "thumb": "https://image.tmdb.org/t/p/original/9p4pNoGcuyCfHcGWKNrTopqMWtq.jpg",
+        "title": "Bluey (2018)",
+        "userState": false,
+        "year": 2018
+      }
+    ]
+  }
+}
