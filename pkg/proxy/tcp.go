@@ -228,6 +228,13 @@ func (p *TCP) Drain(ctx context.Context, timeout time.Duration) int {
 
 func (p *TCP) handle(ctx context.Context, client net.Conn) {
 	defer p.wg.Done()
+	// Closed last: the TCP connection, whatever became of the TLS on it.
+	raw := client
+	defer func() { _ = raw.Close() }()
+	// Closed first: the side the proxy speaks on. For a TLS connection the
+	// proxy ended (terminate, below) that is the TLS connection, and its
+	// close tells the client so (close_notify) while the TCP connection is
+	// still there to carry it.
 	defer func() { _ = client.Close() }()
 	p.active.Add(1)
 	defer p.active.Add(-1)
@@ -245,9 +252,7 @@ func (p *TCP) handle(ctx context.Context, client net.Conn) {
 	if !ok {
 		return
 	}
-	raw := client
 	client = plain
-	defer func() { _ = raw.Close() }()
 
 	src, forward, done := p.divert(ctx, client)
 	if done {

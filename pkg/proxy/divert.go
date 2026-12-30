@@ -110,7 +110,7 @@ func (p *TCP) divert(ctx context.Context, client net.Conn) (src net.Conn, forwar
 			}
 			if resp, claimed := p.Divert(ctx, req); claimed {
 				_, _ = br.Discard(n)
-				p.answer(client, resp)
+				p.answer(ctx, client, resp)
 				return src, nil, true
 			}
 		}
@@ -216,10 +216,26 @@ func hasToken(value []byte, token string) bool {
 	return false
 }
 
-// answer writes the divert's response and closes the connection: a client
+// answerBuf is the buffer an answer is written through: its head and the
+// start of its body leave in one write.
+const answerBuf = 32 << 10
+
+// lingerWait is how long a client the proxy answered is given to end the
+// connection itself, and lingerBytes how much of what it still sends is
+// read meanwhile.
+var lingerWait = 3 * time.Second
+
+const lingerBytes = 64 << 10
+
+// answer writes the divert's response and ends the connection: a client
 // that pipelined more requests behind the scan reopens, as it does when
 // Plex closes a keep-alive connection.
-func (p *TCP) answer(client net.Conn, resp *http.Response) {
+//
+// The response is written whole, through a buffer: Response.Write hands its
+// writer the head a piece at a time, and a TLS connection makes a record,
+// and a packet, of each. The connection is then ended as the pipe ends one
+// Plex answered (hangUp), not closed under the client.
+func (p *TCP) answer(ctx context.Context, client net.Conn, resp *http.Response) {
 	if resp == nil {
 		resp = &http.Response{StatusCode: http.StatusOK}
 	}
@@ -238,7 +254,46 @@ func (p *TCP) answer(client net.Conn, resp *http.Response) {
 	resp.Header.Set("X-Plex-Protocol", "1.0")
 	resp.ProtoMajor, resp.ProtoMinor = 1, 1
 	resp.Close = true
-	_ = resp.Write(client)
+	out := bufio.NewWriterSize(client, answerBuf)
+	if resp.Write(out) != nil || out.Flush() != nil {
+		return
+	}
+	hangUp(ctx, client)
+}
+
+// hangUp ends the proxy's side of a connection it answered itself, so that
+// the client has the whole answer and knows it:
+//
+//   - On a TLS connection the proxy ended it sends close_notify. A
+//     connection that goes without one is, to its client, an answer that may
+//     have been cut short, whatever its Content-Length says, and Apple's
+//     URL loading fails the request for it (the network connection was
+//     lost): a managed account's search on an iPhone on the LAN showed
+//     nothing of an answer Plex Web took (talos, 2026-12-30).
+//   - It says on the TCP connection that it has no more to send, waits for
+//     what it wrote to be delivered, and reads what the client still sends
+//     until the client ends the connection, for lingerWait at most. A
+//     connection closed outright answers the client's next bytes (a TLS
+//     client's own close_notify) with a reset, and a reset that reaches a
+//     client before it has read the answer takes the answer with it.
+//
+// A connection that cannot be half closed (none the listener accepts) is
+// left to its caller to close.
+func hangUp(ctx context.Context, client net.Conn) {
+	if secured, ok := client.(*tls.Conn); ok {
+		if secured.CloseWrite() != nil {
+			return
+		}
+	}
+	half, ok := tcpOf(client).(interface{ CloseWrite() error })
+	if !ok || half.CloseWrite() != nil {
+		return
+	}
+	awaitDelivery(ctx, client, &activity{})
+	if client.SetReadDeadline(time.Now().Add(lingerWait)) != nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(client, lingerBytes))
 }
 
 // guideRequest is the request line of anything asked of a Live TV guide
