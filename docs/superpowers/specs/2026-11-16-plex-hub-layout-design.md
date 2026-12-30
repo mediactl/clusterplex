@@ -304,9 +304,14 @@ TestARecommendedCollectionWithAnEntryOfItsOwnIsThatEntrys,
 TestHubLayoutRefusesTheRecommendedEntryTwiceOrBesideAName,
 TestHeldCollectionOfReadsWhichCollectionsAreTheRecommenders.
 
-**Not proven against a server.** The fake PMS only: the kind rig runs no
+**Not proven against a server.** No write: the kind rig runs no
 cluster-plex and the Plex rig cannot be claimed (§7), so the first real
-moves are talos's. An older cluster-plex reads the entry as one that names
+moves are talos's. Read-only, 2026-12-30: `HubSyncer.Sync` at `3f6094d` on
+talos's Plex, layouts and collections through a `HubPMS` that reads the
+server and keeps every write to itself. With the layouts as they are: no
+write in sections 3, 4 and 36, and 8, 7 and 8 hubs marked. With the entry
+second: 8, 7 and 8 moves, order only, no visibility request, the
+recommender's hubs in one block after Recently Added. An older cluster-plex reads the entry as one that names
 nothing and skips it with `InvalidEntry`; the schema must hold
 `status.hubs[].recommended` before this build writes it (server-side apply
 refuses a field the schema does not declare), so clustarr's CRD goes on
