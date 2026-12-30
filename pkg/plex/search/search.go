@@ -22,6 +22,11 @@
 //
 // Nothing of the caller goes to the cloud but the words searched for and the
 // language asked in: no token and no client identifier.
+//
+// Who gains the titles is a Rule: the managed accounts of the owner's Plex
+// Home alone unless it says otherwise (owner, 2026-12-30: "Only managed
+// accounts"), told by the token a search carries (pkg/plex/accounts), and
+// of those not one under a restriction profile unless the rule says so.
 package search
 
 import (
@@ -43,6 +48,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	plexaccounts "github.com/mediactl/clusterplex/pkg/plex/accounts"
 )
 
 const (
@@ -93,9 +100,20 @@ const (
 	ResultAdded = "added"
 	// ResultNone: the cloud had no title the library lacks.
 	ResultNone = "none"
-	// ResultOwner: the search carried the server's own token. Its app asks
-	// the cloud itself.
+	// ResultOwner: the search is the owner's: it carried the server's own
+	// token, or one of the owner's devices'. Their app asks the cloud
+	// itself.
 	ResultOwner = "owner"
+	// ResultNotManaged: the search is an account's that is not a managed
+	// one of the owner's Plex Home: a friend's, whose app asks the cloud
+	// itself.
+	ResultNotManaged = "not_managed"
+	// ResultRestrictionProfile: the search is a managed account's that is
+	// under a restriction profile, and those are left out.
+	ResultRestrictionProfile = "restriction_profile"
+	// ResultUnknown: whose the search's token is is not known (plex.tv's
+	// list does not name it, or has not been read), so it gains nothing.
+	ResultUnknown = "unknown"
 	// ResultNotTitles: the search names no words, or asks for neither
 	// movies nor shows.
 	ResultNotTitles = "not_titles"
@@ -127,12 +145,16 @@ type Config struct {
 	Plex string
 	// Cloud is the cloud catalogue's base URL; DefaultCloud when empty.
 	Cloud string
-	// Add has the cloud's titles added. Without it a search is only
-	// counted, and every one goes to Plex as it came.
-	Add bool
+	// Rule is who the cloud's titles are added for, read at each search,
+	// so it can follow a config file. Nil adds them for no one: a search
+	// is only counted, and every one goes to Plex as it came.
+	Rule func() Rule
+	// Who is whose a token is (pkg/plex/accounts); false when it is not
+	// known. Nil knows no one.
+	Who func(token string) (plexaccounts.Account, bool)
 	// Owner is the server's own plex.tv token, read at each search; a
-	// search that carries it is left to Plex. Nil, or an empty answer,
-	// leaves no search out.
+	// search that carries it is the owner's whatever Who says. Nil, or an
+	// empty answer, tells no search by it.
 	Owner func() string
 	// PlexClient asks Plex and CloudClient the cloud; nil is a client of
 	// this package's own.
@@ -142,6 +164,23 @@ type Config struct {
 	// Logger is required. No line of it holds the words searched for, a
 	// token or a title.
 	Logger *slog.Logger
+}
+
+// Rule says who a search gains the cloud's titles for.
+type Rule struct {
+	// Add has the titles added at all; without it searches are only
+	// counted.
+	Add bool
+	// Everyone has them added for every account but the owner's, known or
+	// not. Without it they are added for the managed accounts of the
+	// owner's Plex Home alone, which are the ones Plex gives no cloud
+	// search, and an account that is not known gets none.
+	Everyone bool
+	// RestrictionProfiles has them added for a managed account under a
+	// restriction profile too (Younger Kid, Older Kid, Teen). The cloud's
+	// titles carry no content rating to hold one back by, so such an
+	// account is shown everything the words match.
+	RestrictionProfiles bool
 }
 
 // Search is the proxy's part in a search of the library.
@@ -223,7 +262,11 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	if req.URL.Path == hubsPath {
 		who.route = "hubs"
 	}
-	if !s.cfg.Add || req.URL.Path == hubsPath {
+	var rule Rule
+	if s.cfg.Rule != nil {
+		rule = s.cfg.Rule()
+	}
+	if !rule.Add || req.URL.Path == hubsPath {
 		s.done(ctx, who, ResultObserved, 0)
 		return nil, false
 	}
@@ -239,8 +282,9 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	case !strings.Contains(req.Header.Get("Accept"), "json"):
 		s.done(ctx, who, ResultNotJSON, 0)
 		return nil, false
-	case s.owners(param(req, q, "X-Plex-Token")):
-		s.done(ctx, who, ResultOwner, 0)
+	}
+	if left := s.leftOut(param(req, q, "X-Plex-Token"), rule); left != "" {
+		s.done(ctx, who, left, 0)
 		return nil, false
 	}
 
@@ -304,13 +348,34 @@ func titleTypes(searchTypes string) string {
 	return strings.Join(out, ",")
 }
 
-// owners reports whether token is the server's own.
-func (s *Search) owners(token string) bool {
-	if s.cfg.Owner == nil || token == "" {
-		return false
+// leftOut is why the search that carries token gains nothing under rule,
+// as a result; empty when it gains the cloud's titles.
+func (s *Search) leftOut(token string, rule Rule) string {
+	if s.cfg.Owner != nil && token != "" {
+		if own := s.cfg.Owner(); own != "" && subtle.ConstantTimeCompare([]byte(token), []byte(own)) == 1 {
+			return ResultOwner
+		}
 	}
-	own := s.cfg.Owner()
-	return own != "" && subtle.ConstantTimeCompare([]byte(token), []byte(own)) == 1
+	var (
+		account plexaccounts.Account
+		known   bool
+	)
+	if s.cfg.Who != nil {
+		account, known = s.cfg.Who(token)
+	}
+	switch {
+	case known && account.Owner:
+		return ResultOwner
+	case rule.Everyone:
+		return ""
+	case !known:
+		return ResultUnknown
+	case !account.Managed:
+		return ResultNotManaged
+	case account.Profile != "" && !rule.RestrictionProfiles:
+		return ResultRestrictionProfile
+	}
+	return ""
 }
 
 // plex asks Plex uri as the caller of from asked it: its headers, its host,

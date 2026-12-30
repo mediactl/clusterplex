@@ -91,6 +91,8 @@ data:
         {{- end }}
       discoverSearch:
         mode: {{ (default dict .Values.plex.discoverSearch).mode | default "off" | quote }}
+        accounts: {{ (default dict .Values.plex.discoverSearch).accounts | default "managed" | quote }}
+        restrictionProfiles: {{ eq (toString (default dict .Values.plex.discoverSearch).restrictionProfiles) "true" }}
       liveTV:
         enabled: {{ .Values.plex.liveTV.enabled }}
         language: {{ .Values.plex.liveTV.language | default "eng" | quote }}

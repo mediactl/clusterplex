@@ -1,22 +1,28 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	plexaccounts "github.com/mediactl/clusterplex/pkg/plex/accounts"
 )
 
 // plex.discoverSearch.mode is off unless set: a chart that does not know
-// the key runs nothing new, and a value that is no mode is refused.
-func TestDiscoverSearchModeIsOffUnlessSet(t *testing.T) {
+// the key runs nothing new. Its accounts are the managed ones unless set,
+// and a value that is no mode, or no set of accounts, is refused.
+func TestDiscoverSearchIsOffAndForManagedAccountsUnlessSet(t *testing.T) {
 	load := func(section map[string]any) (DiscoverSearchConfig, error) {
 		v := viper.New()
 		if section != nil {
@@ -27,29 +33,84 @@ func TestDiscoverSearchModeIsOffUnlessSet(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		section map[string]any
-		want    string
+		want    DiscoverSearchConfig
 	}{
-		{"unset", nil, discoverSearchOff},
-		{"empty", map[string]any{"mode": ""}, discoverSearchOff},
-		{"off", map[string]any{"mode": "off"}, discoverSearchOff},
-		{"observe", map[string]any{"mode": "observe"}, discoverSearchObserve},
-		{"add", map[string]any{"mode": "add"}, discoverSearchAdd},
+		{"unset", nil, DiscoverSearchConfig{Mode: discoverSearchOff, Accounts: discoverSearchManaged}},
+		{"empty", map[string]any{"mode": ""}, DiscoverSearchConfig{Mode: discoverSearchOff, Accounts: discoverSearchManaged}},
+		{"off", map[string]any{"mode": "off"}, DiscoverSearchConfig{Mode: discoverSearchOff, Accounts: discoverSearchManaged}},
+		{"observe", map[string]any{"mode": "observe"}, DiscoverSearchConfig{Mode: discoverSearchObserve, Accounts: discoverSearchManaged}},
+		{"add", map[string]any{"mode": "add"}, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged}},
+		{
+			"add for everyone",
+			map[string]any{"mode": "add", "accounts": "everyone"},
+			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone},
+		},
+		{
+			"add with the restriction profiles",
+			map[string]any{"mode": "add", "restrictionprofiles": true},
+			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged, RestrictionProfiles: true},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ds, err := load(tc.section)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, ds.Mode)
+			assert.Equal(t, tc.want, ds)
 		})
 	}
 	_, err := load(map[string]any{"mode": "on"})
 	assert.Error(t, err)
+	_, err = load(map[string]any{"mode": "add", "accounts": "friends"})
+	assert.Error(t, err)
+}
+
+// The settings follow the config file while the manager runs, as the chart
+// writes it: a change is what the next search meets, with no restart. A
+// file that stops reading, or states a mode that is none, keeps the last
+// settings.
+func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	write := func(body string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		// A file written twice within the clock's grain is told apart
+		// by its size here; the kubelet's swap changes the link too.
+		require.NoError(t, os.Chtimes(path, time.Now(), time.Now().Add(time.Duration(len(body))*time.Second)))
+	}
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"managed\"\n    restrictionProfiles: false\n")
+	v := viper.New()
+	v.SetConfigFile(path)
+	require.NoError(t, v.ReadInConfig())
+	start, err := loadDiscoverSearch(v)
+	require.NoError(t, err)
+	s := &searchSettings{path: path, log: slog.New(slog.DiscardHandler), cur: start}
+	require.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged}, s.current())
+
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"managed\"\n    restrictionProfiles: true\n")
+	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged, RestrictionProfiles: true}, s.current())
+
+	write("plex:\n  discoverSearch:\n    mode: \"sideways\"\n")
+	assert.Equal(t, discoverSearchAdd, s.current().Mode, "a mode that is none keeps the last settings")
+	write("plex: [not, a, map\n")
+	assert.Equal(t, discoverSearchAdd, s.current().Mode, "and so does a file that does not parse")
+	require.NoError(t, os.Remove(path))
+	assert.True(t, s.current().RestrictionProfiles, "and one that is gone")
+
+	write("plex:\n  discoverSearch:\n    mode: \"off\"\n")
+	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchOff, Accounts: discoverSearchManaged}, s.current(), "off is the switch that needs no restart")
+	write("logging:\n  level: info\n")
+	assert.Equal(t, discoverSearchOff, s.current().Mode, "a file without the section is off")
+
+	// With no file the settings are the ones the manager started with.
+	none := &searchSettings{log: slog.New(slog.DiscardHandler), cur: start}
+	assert.Equal(t, start, none.current())
 }
 
 // The diverter by mode. off watches nothing. observe counts a search and
 // leaves it to Plex. add leaves the owner's search to Plex, told by the
-// token in Preferences.xml; and a deployment kept away from Plex's own
-// services observes in add too, a member's search included: the cloud is
-// asked nothing. No case here reaches the cloud.
+// token in Preferences.xml, and a search whose account is not known too:
+// the accounts are the managed ones unless set, and a pod that cannot read
+// plex.tv's lists knows no one. A deployment kept away from Plex's own
+// services observes in add. No case here reaches the cloud.
 func TestSearchDiverterByMode(t *testing.T) {
 	const search = "/library/search?query=dune&searchTypes=movies,tv"
 	for _, tc := range []struct {
@@ -60,6 +121,7 @@ func TestSearchDiverterByMode(t *testing.T) {
 		{name: "off", mode: discoverSearchOff},
 		{name: "observe", mode: discoverSearchObserve, token: "a-members-token", result: "observed"},
 		{name: "add, the owner's search", mode: discoverSearchAdd, token: "server-token", result: "owner"},
+		{name: "add, an account nobody knows", mode: discoverSearchAdd, token: "a-members-token", result: "unknown"},
 		{name: "add, kept away from Plex's services", mode: discoverSearchAdd, token: "a-members-token", block: true, result: "observed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,10 +129,10 @@ func TestSearchDiverterByMode(t *testing.T) {
 			m.Config.PlexDir = t.TempDir()
 			require.NoError(t, os.WriteFile(filepath.Join(m.Config.PlexDir, "Preferences.xml"),
 				[]byte(`<?xml version="1.0" encoding="utf-8"?>`+"\n"+`<Preferences MachineIdentifier="x" PlexOnlineToken="server-token"/>`), 0o600))
-			m.Config.DiscoverSearch.Mode = tc.mode
+			m.Config.DiscoverSearch = DiscoverSearchConfig{Mode: tc.mode, Accounts: discoverSearchManaged}
 			m.Config.BlockPlexTV = tc.block
 			reg := prometheus.NewRegistry()
-			divert := m.searchDiverterWith("127.0.0.1:1", reg)
+			divert := m.searchDiverterWith(t.Context(), "127.0.0.1:1", reg, "http://127.0.0.1:1")
 			if tc.result == "" {
 				require.Nil(t, divert)
 				return
@@ -102,4 +164,51 @@ func TestSearchDiverterByMode(t *testing.T) {
 			assert.Equal(t, []string{tc.result}, results)
 		})
 	}
+}
+
+// The accounts are read through the manager's own plex.tv relay, as the
+// diverter reads them: the two lists are on the relay's routes, asked of
+// plex.tv with the server's own token by the lease holder, and a token
+// plex.tv lists for a managed member of the Home is that member's.
+func TestTheAccountsAreReadThroughThePlexTVRelay(t *testing.T) {
+	var asked []string
+	tv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.Path+" token="+r.Header.Get("X-Plex-Token")+" client="+r.Header.Get("X-Plex-Client-Identifier"))
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		switch r.URL.Path {
+		case "/api/v2/server/access_tokens":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"type": "device", "token": "an-owners-device", "owned": true, "tokenDisabled": false},
+				{"type": "server", "token": "a-managed-members", "owned": false, "invited": map[string]any{"id": 11}},
+			})
+		case "/api/v2/home/users":
+			_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"id": 11, "restricted": true, "restrictionProfile": nil}}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer tv.Close()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Preferences.xml"), []byte(claimedPrefs), 0o600))
+	m := &Manager{Config: Config{PlexDir: dir}, Logger: slog.New(slog.DiscardHandler), plexTVURL: tv.URL}
+	m.stopLeader = func() {}
+	mux := http.NewServeMux()
+	m.registerPlexTV(mux)
+	relay := httptest.NewServer(mux)
+	defer relay.Close()
+
+	accounts := &plexaccounts.Directory{URL: relay.URL + PlexTVPrefix, Token: m.onlineToken, Logger: slog.New(slog.DiscardHandler)}
+	n, err := accounts.Refresh(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	a, known := accounts.Lookup("a-managed-members")
+	require.True(t, known)
+	assert.Equal(t, plexaccounts.Account{ID: 11, Managed: true}, a)
+	a, known = accounts.Lookup("an-owners-device")
+	require.True(t, known)
+	assert.True(t, a.Owner)
+	assert.Equal(t, []string{
+		"GET /api/v2/server/access_tokens token=server-token client=mach1",
+		"GET /api/v2/home/users token=server-token client=mach1",
+	}, asked)
 }

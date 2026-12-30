@@ -221,6 +221,10 @@ type Config struct {
 	// cloud catalogue's titles the library lacks, for the accounts Plex
 	// gives no cloud search. Off unless set.
 	DiscoverSearch DiscoverSearchConfig
+	// ConfigFile is the config file that was read, empty when there was
+	// none: plex.discoverSearch is read from it again while the manager
+	// runs.
+	ConfigFile string
 	// CodecPrefetch are the audio codecs, as Plex names them, whose
 	// decoders the lease holder has Plex download once it serves
 	// (pkg/plex/codecs). Plex downloads one only for a transcode of a file
@@ -433,6 +437,7 @@ func loadConfig(args []string) (Config, error) {
 		errs = append(errs, err)
 	}
 	c.DiscoverSearch = ds
+	c.ConfigFile = v.ConfigFileUsed()
 	codecs, err := codecList(v.Get(codecPrefetchKey))
 	if err != nil {
 		errs = append(errs, err)

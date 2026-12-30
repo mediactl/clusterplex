@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	plexaccounts "github.com/mediactl/clusterplex/pkg/plex/accounts"
 	plexsearch "github.com/mediactl/clusterplex/pkg/plex/search"
 	"github.com/mediactl/clusterplex/pkg/proxy"
 )
@@ -39,6 +40,11 @@ const (
 
 	ownerToken  = "the-servers-own-token"
 	memberToken = "a-members-server-token"
+	// The other accounts the rig's directory knows: one of the owner's
+	// devices, a friend, and a managed account under a restriction profile.
+	deviceToken = "an-owners-devices-token"
+	friendToken = "a-friends-server-token"
+	kidToken    = "a-kids-server-token"
 
 	// asked is what Plex Web 4.163.0 asks the library when its user types
 	// (the capture of 2026-12-29), but the words.
@@ -167,22 +173,37 @@ type rig struct {
 	search *plexsearch.Search
 	reg    *prometheus.Registry
 	target string
+	// rule is what Rule answers; a test may change it between searches.
+	rule plexsearch.Rule
+}
+
+// who is the rig's directory of accounts, as pkg/plex/accounts answers.
+func who(token string) (plexaccounts.Account, bool) {
+	a, known := map[string]plexaccounts.Account{
+		memberToken: {ID: 11, Managed: true},
+		kidToken:    {ID: 12, Managed: true, Profile: "little_kid"},
+		friendToken: {ID: 13},
+		deviceToken: {Owner: true},
+	}[token]
+	return a, known
 }
 
 // newRig is a Search between a Plex and a cloud, built as the manager
-// builds one: mode add unless observe.
+// builds one: mode add unless observe, for the managed accounts alone.
 func newRig(t *testing.T, observe bool) *rig {
 	t.Helper()
 	fixture, err := os.ReadFile("testdata/cloud.json")
 	require.NoError(t, err)
-	r := &rig{plex: &plexStub{}, cloud: &cloudStub{body: fixture}, reg: prometheus.NewRegistry()}
+	r := &rig{plex: &plexStub{}, cloud: &cloudStub{body: fixture}, reg: prometheus.NewRegistry(), rule: plexsearch.Rule{Add: !observe}}
 	plex := httptest.NewServer(r.plex)
 	t.Cleanup(plex.Close)
 	cloud := httptest.NewServer(r.cloud)
 	t.Cleanup(cloud.Close)
 	r.target = strings.TrimPrefix(plex.URL, "http://")
 	r.search, err = plexsearch.New(plexsearch.Config{
-		Plex: r.target, Cloud: cloud.URL, Add: !observe,
+		Plex: r.target, Cloud: cloud.URL,
+		Rule:    func() plexsearch.Rule { return r.rule },
+		Who:     who,
 		Owner:   func() string { return ownerToken },
 		Metrics: plexsearch.NewMetrics(r.reg),
 		Logger:  slog.New(slog.DiscardHandler),
@@ -638,7 +659,8 @@ func TestATLSClientsSearchIsAskedOfPlexOverTLS(t *testing.T) {
 	cloud := httptest.NewServer(&cloudStub{body: fixture})
 	t.Cleanup(cloud.Close)
 	s, err := plexsearch.New(plexsearch.Config{
-		Plex: strings.TrimPrefix(plex.URL, "https://"), Cloud: cloud.URL, Add: true, Logger: slog.New(slog.DiscardHandler),
+		Plex: strings.TrimPrefix(plex.URL, "https://"), Cloud: cloud.URL, Who: who,
+		Rule: func() plexsearch.Rule { return plexsearch.Rule{Add: true} }, Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, err)
 
@@ -663,20 +685,103 @@ func TestPlexFailingLeavesTheRequestToPlex(t *testing.T) {
 	assert.EqualValues(t, 1, r.counted(t, "Chrome", "library", plexsearch.ResultPlexFailed))
 }
 
-// With no server token to tell the owner by, no search is left out; and a
-// Search is not made without a logger.
-func TestNewRefusesNoLoggerAndNeedsNoOwner(t *testing.T) {
+// A Search is not made without a logger. With no rule nothing is added; and
+// with no directory of accounts and no server token to tell the owner by,
+// the rule for everyone leaves no search out and the managed rule leaves
+// every one.
+func TestNewRefusesNoLoggerAndNeedsNeitherDirectoryNorOwner(t *testing.T) {
 	_, err := plexsearch.New(plexsearch.Config{Plex: "127.0.0.1:1"})
 	require.Error(t, err)
 
 	r := newRig(t, false)
-	s, err := plexsearch.New(plexsearch.Config{
-		Plex: r.target, Cloud: "http://" + r.target + "/nowhere", Add: true,
-		Owner: func() string { return "" }, Logger: slog.New(slog.DiscardHandler),
-	})
-	require.NoError(t, err)
-	_, claimed := s.Divert(context.Background(), search(asked, nil))
-	require.True(t, claimed, "a search with no token at all is not the owner's when the server has none either")
+	for name, tc := range map[string]struct {
+		rule    func() plexsearch.Rule
+		claimed bool
+	}{
+		"no rule":  {nil, false},
+		"everyone": {func() plexsearch.Rule { return plexsearch.Rule{Add: true, Everyone: true} }, true},
+		"managed":  {func() plexsearch.Rule { return plexsearch.Rule{Add: true} }, false},
+	} {
+		s, err := plexsearch.New(plexsearch.Config{
+			Plex: r.target, Cloud: "http://" + r.target + "/nowhere", Rule: tc.rule,
+			Owner: func() string { return "" }, Logger: slog.New(slog.DiscardHandler),
+		})
+		require.NoError(t, err)
+		_, claimed := s.Divert(context.Background(), search(asked, nil))
+		assert.Equal(t, tc.claimed, claimed, name)
+	}
+}
+
+// Who gains the cloud's titles. By the rule as it is unless said otherwise,
+// the managed accounts of the owner's Plex Home alone: not the owner, whose
+// devices each send a token of their own; not a friend, whose app asks the
+// cloud itself; not an account nobody knows; and not a managed account
+// under a restriction profile, which the titles would show everything the
+// words match. The rule can take the profiles in, or everyone but the
+// owner.
+func TestWhoGainsTheTitles(t *testing.T) {
+	managed := plexsearch.Rule{Add: true}
+	profiles := plexsearch.Rule{Add: true, RestrictionProfiles: true}
+	everyone := plexsearch.Rule{Add: true, Everyone: true}
+	for _, tc := range []struct {
+		name, token string
+		rule        plexsearch.Rule
+		left        string
+	}{
+		{"a managed member", memberToken, managed, ""},
+		{"the owner, by the server's token", ownerToken, managed, plexsearch.ResultOwner},
+		{"the owner, by a device's token", deviceToken, managed, plexsearch.ResultOwner},
+		{"a friend", friendToken, managed, plexsearch.ResultNotManaged},
+		{"a kid's profile", kidToken, managed, plexsearch.ResultRestrictionProfile},
+		{"a token nobody knows", "one-never-listed", managed, plexsearch.ResultUnknown},
+		{"no token", "", managed, plexsearch.ResultUnknown},
+
+		{"a kid's profile, profiles taken in", kidToken, profiles, ""},
+		{"a friend, profiles taken in", friendToken, profiles, plexsearch.ResultNotManaged},
+
+		{"a friend, everyone", friendToken, everyone, ""},
+		{"a kid's profile, everyone", kidToken, everyone, ""},
+		{"a token nobody knows, everyone", "one-never-listed", everyone, ""},
+		{"the owner's device, everyone", deviceToken, everyone, plexsearch.ResultOwner},
+		{"the server's token, everyone", ownerToken, everyone, plexsearch.ResultOwner},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, false)
+			r.rule = tc.rule
+			resp, claimed := r.search.Divert(context.Background(), search(asked, map[string]string{"X-Plex-Token": tc.token, "X-Plex-Platform": "tvOS"}))
+			if tc.left != "" {
+				require.False(t, claimed)
+				require.Nil(t, resp)
+				assert.Zero(t, r.cloud.times(), "the cloud is not asked for a search that gains nothing")
+				assert.Empty(t, r.plex.searches)
+				assert.EqualValues(t, 1, r.counted(t, "tvOS", "library", tc.left))
+				return
+			}
+			require.True(t, claimed)
+			a, _ := read(t, resp)
+			assert.Equal(t, []string{dune1984, dune2021, prophecy, partThree}, guids(t, a))
+			assert.EqualValues(t, 1, r.counted(t, "tvOS", "library", plexsearch.ResultAdded))
+		})
+	}
+}
+
+// The rule is read at each search: what the config file says now is what
+// the next search meets, with no restart of the manager, and so of Plex.
+func TestTheRuleIsReadAtEachSearch(t *testing.T) {
+	r := newRig(t, false)
+	ask := func(token string) bool {
+		_, claimed := r.search.Divert(context.Background(), search(asked, map[string]string{"X-Plex-Token": token}))
+		return claimed
+	}
+	require.True(t, ask(memberToken))
+	require.False(t, ask(kidToken))
+
+	r.rule.RestrictionProfiles = true
+	require.True(t, ask(kidToken))
+
+	r.rule = plexsearch.Rule{}
+	require.False(t, ask(memberToken), "and add is switched off the same way")
+	assert.EqualValues(t, 1, r.counted(t, "none", "library", plexsearch.ResultObserved))
 }
 
 // Through the proxy, as the manager wires it: a member's search read off

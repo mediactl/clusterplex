@@ -279,21 +279,33 @@ plex:
     # Plex, and the manager's proxy counts which apps ask which search
     # (clusterplex_search_requests_total: platform, route, result). add: a
     # search of the library (/library/search, asked in JSON, for movies or
-    # shows) is answered with Plex's own answer and, after it, the titles
-    # of the cloud catalogue the caller's library does not hold, each as the
-    # cloud wrote it; the app opens Plex's own page for one, Add to
-    # Watchlist and all. A search that carries the server's own token is
-    # left to Plex: the owner's app asks the cloud itself. Every other
-    # account gets the titles, a restricted one included: the cloud's
-    # titles carry no content rating to hold one back by. Any doubt (the
-    # cloud slow or down, the library not answering which titles it holds)
-    # leaves the answer as Plex wrote it. The cloud is asked the words
-    # searched for and the language, and nothing else: no token, no client
-    # identifier, so every pod asks it, lease or no lease; with
-    # block-plex-tv set it is not asked at all, and add observes. No log
-    # line or metric holds the words, a title or a token. Read at the
-    # manager's start.
+    # shows) by an account of `accounts` is answered with Plex's own answer
+    # and, after it, the titles of the cloud catalogue the caller's library
+    # does not hold, each as the cloud wrote it; the app opens Plex's own
+    # page for one, Add to Watchlist and all. Any doubt (the cloud slow or
+    # down, the library not answering which titles it holds) leaves the
+    # answer as Plex wrote it. The cloud is asked the words searched for
+    # and the language, and nothing else: no token, no client identifier,
+    # so every pod asks it, lease or no lease; with block-plex-tv set it is
+    # not asked at all, and add observes. No log line or metric holds the
+    # words, a title or a token.
+    #
+    # Whether searches are looked at (off or not) is read at the manager's
+    # start. Past that the three values follow this file within a minute
+    # or so with no restart: off then leaves every search to Plex.
     mode: "off"
+    # Who add adds the titles for. managed: the managed accounts of the
+    # owner's Plex Home alone, the ones Plex gives no cloud search; an
+    # account is told by the token its request carries, from plex.tv's
+    # list of the tokens with access to the server and the Home's members
+    # (read by the plex.tv lease holder every 15 minutes), and one that is
+    # not known gets none. everyone: every account but the owner's.
+    accounts: "managed"
+    # Whether a managed account under a restriction profile (Younger Kid,
+    # Older Kid, Teen) takes the titles too. The cloud's titles carry no
+    # content rating to hold one back by: such an account would be shown
+    # the title and poster of everything the words match.
+    restrictionProfiles: false
   # A Secret holding a plex.tv claim code (https://plex.tv/claim) under
   # claimSecret.key, exchanged for the server's token at the next start when
   # the server has none or, with plex.clustarr.tokenSecret, when the code is

@@ -35,6 +35,13 @@ import (
 //	PUT    /api/v2/sharings/{id}                         a friend's features and filters
 //	GET    /api/v2/user                                  the owner's account
 //
+// and the two lists that say whose a token a client sent the server is
+// (pkg/plex/accounts, for the cloud catalogue in a search), which this
+// server's own pods read through here:
+//
+//	GET    /api/v2/server/access_tokens                  the tokens with access to the server
+//	GET    /api/v2/home/users                            the members of the owner's Plex Home
+//
 // {machine} must be this server's id, ProcessedMachineIdentifier (what Plex's
 // GET / and plex.tv name it; Preferences.xml's MachineIdentifier is a UUID
 // that is not). The caller's X-Plex-Token must be the
@@ -66,6 +73,8 @@ var plexTVRoutes = []string{
 	"DELETE /api/servers/{machine}/shared_servers/{id}",
 	"PUT /api/v2/sharings/{id}",
 	"GET /api/v2/user",
+	"GET /api/v2/server/access_tokens",
+	"GET /api/v2/home/users",
 }
 
 func (m *Manager) registerPlexTV(mux *http.ServeMux) {
