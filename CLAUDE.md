@@ -192,6 +192,19 @@ Go module `github.com/mediactl/clusterplex`. One image, four binaries.
     (`HubController.Lists` -> `Previous.HubLayout`); `Lists` waits for the
     controller's first look at the CRD so the two never write one hub
     against each other.
+  - The entry `recommended: true` stands for every recommender collection
+    of the library (owner, 2026-12-29: "manage the position on home for
+    *all* recommended", then "a combined \"Hub\" for each library"; the
+    design's §8). `HeldCollectionOf` reads which those are (a
+    `spec.recommended`, or the label `clustarr.io/recommend-family` and its
+    controller owner), `HubSyncer.recommended` orders them (each person's
+    own, oldest first, then its rows as `status.recommended.rows` has
+    them), and each is placed there as Plex has it: a place only, never a
+    visibility write, so `Lists` does not name them and the collection
+    sync keeps applying `spec.visibility`. One with an entry of its own is
+    that entry's; one with no hub yet is skipped until it has one; a second
+    such entry is `InvalidEntry`. `status.hubs[].recommended` marks every
+    recommender's hub, listed or not: the ui shows them as one row.
   - `plex.libraries[].formerNames` renames a section in place
     (`RenameSection`) and never creates beside it; two candidates are a
     conflict that changes nothing. Whatever finds a library by title goes

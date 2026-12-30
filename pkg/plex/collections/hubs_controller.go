@@ -331,10 +331,7 @@ func (c *HubController) pass(ctx context.Context, layouts, collections cache.Sto
 		if u.GetDeletionTimestamp() != nil {
 			continue
 		}
-		h := HeldCollection{Name: u.GetName()}
-		h.Library, _, _ = unstructured.NestedString(u.Object, "spec", "library")
-		h.RatingKey, _, _ = unstructured.NestedString(u.Object, "status", "ratingKey")
-		held = append(held, h)
+		held = append(held, HeldCollectionOf(u))
 	}
 	for _, u := range objs {
 		if ctx.Err() != nil {

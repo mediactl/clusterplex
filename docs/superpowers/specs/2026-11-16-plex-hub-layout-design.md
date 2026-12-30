@@ -241,3 +241,73 @@ update (collections, talos). To check on a rig, on a claimed server:
 4. A hub made by `POST .../manage` is listed as
    `custom.collection.<sectionKey>.<ratingKey>` and where (assumed: last).
 5. A hub is made with all three flags `0` without error.
+
+## 8. The recommended entry (2026-12-30)
+
+Owner, 2026-12-29: "Can we manage the position on home for *all*
+recommended and apply to each collection instead of adding entries for each
+generated recommended collection?", then "Go ahead with the new field as
+well as the recommended placement for recommended. The result should be a
+combined \"Hub\" for each library i.e \"Recommended Movies\",
+\"Recommended Shows\", etc". The recommender makes a collection a person
+and a row, and they come and go with every turn, so no list of names in a
+layout stays true. clustarr's half is its hub-layouts design, §6.
+
+**The contract.** A `spec.hubs` entry is now exactly one of `identifier`,
+`collection`, `collectionTitle` and `recommended: true`, and a layout holds
+the last at most once. `status.hubs[]` gains `recommended` (bool, left out
+when false).
+
+**What it stands for.** Every PlexCollection of the layout's namespace and
+library that is the recommender's and holds a Plex collection with a
+managed hub. The recommender's are told from the resource, never from a
+title (`HeldCollectionOf`): one with `spec.recommended` (a person's own,
+made by hand or from an `everyone` declaration), and one labelled
+`clustarr.io/recommend-family` (a row), whose parent is its controller
+owner of kind PlexCollection. A declaration for everyone holds no Plex
+collection and so stands nowhere.
+
+**The order inside.** Each person's own collection, oldest first (name
+breaks a tie), each followed by its rows in the order its
+`status.recommended.rows` names them, then any row the parent does not
+name, by name (`HubSyncer.recommended`). A row whose parent is gone or in
+another library comes last, by name.
+
+**A place only.** The targets take the entry's place in the listed order,
+one after another, and each is wanted as Plex has it: no visibility request
+is made for them, the entry's three booleans are not read (clustarr's CRD
+refuses one that is on), and `HubController.Lists` does not answer for
+them, so the collection sync goes on applying each collection's own
+`spec.visibility`. The moves are `PlanMoves`' as for any listed hub.
+
+**Rulings.** (1) A recommender collection named by a `collection` entry is
+that entry's, wherever it stands, and takes its visibility from it as any
+listed collection does. (2) A collection with no hub yet is left out of
+the pass; its hub is made by the collection sync and it is placed on the
+pass that follows (a ratingKey change wakes one). (3) A second
+`recommended` entry is skipped with `InvalidEntry` ("the recommended
+collections are listed once") and the rest apply. (4) Without the entry
+nothing changes: the recommender's hubs keep Plex's order after the listed
+ones. (5) `status.hubs[].recommended` is true for every recommender's hub
+whether or not the layout lists the entry, so the ui can show them as one
+row either way.
+
+**As built.** `pkg/plex/collections/hubs.go` (`HubEntry.Recommended`,
+`HubEntry.group`, `HubStatus.Recommended`, `HeldCollection.Recommended`,
+`Parent`, `Rows`, `HeldCollectionOf`, `HubSyncer.recommended`, the group's
+targets in `sync`, the mark in `report`), `hubs_controller.go` (the pass
+builds its held collections with `HeldCollectionOf`). No chart or RBAC
+change. Tests (`hubs_test.go`, each falsified):
+TestHubLayoutPlacesEveryRecommendedCollectionWhereTheRecommendedEntryIs,
+TestHubLayoutLeavesTheRecommendedCollectionsUnlistedWithoutTheEntry,
+TestARecommendedCollectionWithAnEntryOfItsOwnIsThatEntrys,
+TestHubLayoutRefusesTheRecommendedEntryTwiceOrBesideAName,
+TestHeldCollectionOfReadsWhichCollectionsAreTheRecommenders.
+
+**Not proven against a server.** The fake PMS only: the kind rig runs no
+cluster-plex and the Plex rig cannot be claimed (§7), so the first real
+moves are talos's. An older cluster-plex reads the entry as one that names
+nothing and skips it with `InvalidEntry`; the schema must hold
+`status.hubs[].recommended` before this build writes it (server-side apply
+refuses a field the schema does not declare), so clustarr's CRD goes on
+first.

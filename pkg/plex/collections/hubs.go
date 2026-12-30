@@ -64,15 +64,30 @@ type HubLayoutSpec struct {
 }
 
 // HubEntry is one hub of the wanted order: exactly one of a built-in
-// hub's Identifier, a PlexCollection's name (Collection) or a Plex
-// collection's title (CollectionTitle), and where the hub is promoted.
+// hub's Identifier, a PlexCollection's name (Collection), a Plex
+// collection's title (CollectionTitle) or Recommended, and where the hub
+// is promoted.
 type HubEntry struct {
-	Identifier         string `json:"identifier,omitempty"`
-	Collection         string `json:"collection,omitempty"`
-	CollectionTitle    string `json:"collectionTitle,omitempty"`
-	LibraryRecommended bool   `json:"libraryRecommended"`
-	Home               bool   `json:"home"`
-	FriendsHome        bool   `json:"friendsHome"`
+	Identifier      string `json:"identifier,omitempty"`
+	Collection      string `json:"collection,omitempty"`
+	CollectionTitle string `json:"collectionTitle,omitempty"`
+	// Recommended stands for every collection of the library that is
+	// clustarr's recommender's (HeldCollection.Recommended): each
+	// person's and its rows, however many there are when the layout is
+	// synced. It gives them their place and nothing else: each is
+	// promoted where its own PlexCollection's spec.visibility says, which
+	// the collections Syncer goes on writing, and the entry's three
+	// booleans are not read. A collection an entry of its own names is
+	// that entry's and is left out of these.
+	Recommended        bool `json:"recommended,omitempty"`
+	LibraryRecommended bool `json:"libraryRecommended"`
+	Home               bool `json:"home"`
+	FriendsHome        bool `json:"friendsHome"`
+}
+
+// group reports whether e is the recommended entry and nothing else.
+func (e HubEntry) group() bool {
+	return e.Recommended && e.Identifier == "" && e.Collection == "" && e.CollectionTitle == ""
 }
 
 // HubStatus is one hub as Plex has it, an element of status.hubs.
@@ -83,11 +98,15 @@ type HubStatus struct {
 	Kind string `json:"kind"`
 	// Collection is the PlexCollection holding a collection hub's
 	// collection, when one does.
-	Collection         string `json:"collection,omitempty"`
-	RatingKey          string `json:"ratingKey,omitempty"`
-	LibraryRecommended bool   `json:"libraryRecommended"`
-	Home               bool   `json:"home"`
-	FriendsHome        bool   `json:"friendsHome"`
+	Collection string `json:"collection,omitempty"`
+	RatingKey  string `json:"ratingKey,omitempty"`
+	// Recommended says the hub's collection is one of the recommender's,
+	// which a layout's recommended entry stands for: listed or not, so
+	// that a page can show them as the one hub they are laid out as.
+	Recommended        bool `json:"recommended,omitempty"`
+	LibraryRecommended bool `json:"libraryRecommended"`
+	Home               bool `json:"home"`
+	FriendsHome        bool `json:"friendsHome"`
 }
 
 // HubLayoutSpecOf reads a PlexHubLayout's spec.
@@ -139,6 +158,49 @@ var _ HubPMS = (*api.Client)(nil)
 // name, the library it names and the Plex collection it holds, if any.
 type HeldCollection struct {
 	Name, Library, RatingKey string
+	// Recommended says the collection is one of clustarr's recommender's:
+	// a person's own (its spec says recommended) or one made for a row of
+	// a person's (RecommendFamilyLabel).
+	Recommended bool
+	// Parent is, on a row's collection, the person's collection it is a
+	// row of.
+	Parent string
+	// Rows are, on a person's collection, its rows' collections in the
+	// recommender's order (status.recommended.rows).
+	Rows []string
+}
+
+// RecommendFamilyLabel is the label clustarr's recommender puts on the
+// collection it makes for a row of a person's recommended collection; its
+// value is that collection's UID.
+const RecommendFamilyLabel = "clustarr.io/recommend-family"
+
+// HeldCollectionOf reads a PlexCollection as a layout needs it.
+func HeldCollectionOf(u *unstructured.Unstructured) HeldCollection {
+	h := HeldCollection{Name: u.GetName()}
+	h.Library, _, _ = unstructured.NestedString(u.Object, "spec", "library")
+	h.RatingKey, _, _ = unstructured.NestedString(u.Object, "status", "ratingKey")
+	if _, own, _ := unstructured.NestedMap(u.Object, "spec", "recommended"); own {
+		h.Recommended = true
+		rows, _, _ := unstructured.NestedSlice(u.Object, "status", "recommended", "rows")
+		for _, r := range rows {
+			if m, ok := r.(map[string]any); ok {
+				if name, _ := m["collection"].(string); name != "" {
+					h.Rows = append(h.Rows, name)
+				}
+			}
+		}
+		return h
+	}
+	if u.GetLabels()[RecommendFamilyLabel] != "" {
+		h.Recommended = true
+		for _, o := range u.GetOwnerReferences() {
+			if o.Kind == "PlexCollection" && o.Controller != nil && *o.Controller {
+				h.Parent = o.Name
+			}
+		}
+	}
+	return h
 }
 
 // HubInput is one layout's sync: its spec, whether its reset is asked
@@ -264,7 +326,35 @@ func (s *HubSyncer) sync(ctx context.Context, in HubInput, out *HubOutcome) erro
 	var problems []refusal
 	var targets []hubTarget
 	seen := map[string]int{}
+	named := map[string]bool{}
+	for _, e := range in.Spec.Hubs {
+		if e.Collection != "" {
+			named[e.Collection] = true
+		}
+	}
+	grouped := false
 	for i, e := range in.Spec.Hubs {
+		if e.group() {
+			// The recommender's collections, here: each one that has a
+			// hub, since one promoted nowhere has none to place, and
+			// none an entry of its own names. Each is wanted as Plex
+			// has it, so the entry writes no visibility.
+			if grouped {
+				problems = append(problems, refusal{ReasonInvalidEntry, fmt.Sprintf("hubs[%d]: the recommended collections are listed once", i)})
+				continue
+			}
+			grouped = true
+			for _, c := range s.recommended(all, section, in.Collections) {
+				id := collectionHubPrefix + section + "." + c.RatingKey
+				at := slices.IndexFunc(hubs, func(h api.ManagedHub) bool { return h.Identifier == id })
+				if _, dup := seen[id]; dup || at < 0 || named[c.Name] {
+					continue
+				}
+				seen[id] = i
+				targets = append(targets, hubTarget{id: id, ratingKey: c.RatingKey, want: hubs[at]})
+			}
+			continue
+		}
 		t, err := s.resolve(all, section, hubs, cols, in.Collections, e)
 		var r refusal
 		switch {
@@ -395,14 +485,14 @@ func (s *HubSyncer) hubs(ctx context.Context, section string) ([]api.ManagedHub,
 // resolve is the hub an entry names, or the refusal that skips it.
 func (s *HubSyncer) resolve(all []api.Section, section string, hubs []api.ManagedHub, cols []api.Collection, held []HeldCollection, e HubEntry) (hubTarget, error) {
 	stated := 0
-	for _, v := range []string{e.Identifier, e.Collection, e.CollectionTitle} {
-		if v != "" {
+	for _, v := range []bool{e.Identifier != "", e.Collection != "", e.CollectionTitle != "", e.Recommended} {
+		if v {
 			stated++
 		}
 	}
 	switch {
 	case stated != 1:
-		return hubTarget{}, refuse(ReasonInvalidEntry, "exactly one of identifier, collection and collectionTitle is stated, not %d", stated)
+		return hubTarget{}, refuse(ReasonInvalidEntry, "exactly one of identifier, collection, collectionTitle and recommended is stated, not %d", stated)
 
 	case e.Identifier != "":
 		if !slices.ContainsFunc(hubs, func(h api.ManagedHub) bool { return h.Identifier == e.Identifier }) {
@@ -440,13 +530,60 @@ func (s *HubSyncer) resolve(all []api.Section, section string, hubs []api.Manage
 	return hubTarget{}, refuse(ReasonCollectionAmbiguous, "the library has %d collections titled %q", len(match), e.CollectionTitle)
 }
 
+// recommended are the recommender's collections of the section that hold a
+// Plex collection, in the order a recommended entry places their hubs:
+// each person's own, oldest first as held is, followed by its rows in the
+// recommender's order, then by any row of its it does not name yet. A row
+// whose person's collection is not among them comes last.
+func (s *HubSyncer) recommended(all []api.Section, section string, held []HeldCollection) []HeldCollection {
+	var of []HeldCollection
+	for _, c := range held {
+		if !c.Recommended || c.RatingKey == "" {
+			continue
+		}
+		if in := s.Sections.find(all, c.Library); len(in) == 1 && in[0].Key == section {
+			of = append(of, c)
+		}
+	}
+	out := make([]HeldCollection, 0, len(of))
+	taken := map[string]bool{}
+	take := func(c HeldCollection) {
+		if !taken[c.Name] {
+			taken[c.Name] = true
+			out = append(out, c)
+		}
+	}
+	for _, c := range of {
+		if c.Parent != "" {
+			continue
+		}
+		take(c)
+		for _, name := range c.Rows {
+			if i := slices.IndexFunc(of, func(r HeldCollection) bool { return r.Name == name && r.Parent == c.Name }); i >= 0 {
+				take(of[i])
+			}
+		}
+		for _, r := range of {
+			if r.Parent == c.Name {
+				take(r)
+			}
+		}
+	}
+	for _, c := range of {
+		take(c)
+	}
+	return out
+}
+
 // report is Plex's list as status.hubs holds it, capped. A collection's
 // hub Plex gives no title takes its collection's.
 func (s *HubSyncer) report(ctx context.Context, section string, hubs []api.ManagedHub, cols []api.Collection, held []HeldCollection) []HubStatus {
 	holder := map[string]string{}
+	recommended := map[string]bool{}
 	for _, c := range held {
 		if c.RatingKey != "" && holder[c.RatingKey] == "" {
 			holder[c.RatingKey] = c.Name
+			recommended[c.RatingKey] = c.Recommended
 		}
 	}
 	out := make([]HubStatus, 0, min(len(hubs), MaxStatusHubs))
@@ -456,7 +593,7 @@ func (s *HubSyncer) report(ctx context.Context, section string, hubs []api.Manag
 			LibraryRecommended: h.Recommended, Home: h.OwnHome, FriendsHome: h.SharedHome,
 		}
 		if rk, ok := strings.CutPrefix(h.Identifier, collectionHubPrefix+section+"."); ok {
-			st.Kind, st.RatingKey, st.Collection = "collection", rk, holder[rk]
+			st.Kind, st.RatingKey, st.Collection, st.Recommended = "collection", rk, holder[rk], recommended[rk]
 			if st.Title == "" {
 				if i := slices.IndexFunc(cols, func(c api.Collection) bool { return c.RatingKey == rk }); i >= 0 {
 					st.Title = cols[i].Title
