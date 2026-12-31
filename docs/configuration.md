@@ -820,21 +820,56 @@ it opens one:
   with). A PostgreSQL session is asked for its password once, so the
   sessions Plex holds stay as they are, and each one it opens later, after
   the idle parker closed it or the server went away, takes the file's
-  password. Plex is not restarted and no stream is cut.
+  password. Plex is not restarted for it, and no stream is cut unless the
+  file comes late to a pod that is opening connections (below).
 
 The variable stands while the file is absent or empty, which is the whole
 story for a Secret nobody rotates.
 
 **The order, and what it costs.** With CloudNativePG the server takes the
-new password within a second of the Secret changing, and the kubelet
-rewrites the file a minute or so after that (measured: 86 s and 89 s on a
-node with the default sync period). A connection opened in between is
-refused. The sessions already open are not touched by a rotation, so a
-steady pod notices nothing; a pod that must open connections in that
-window (a failover of the database at the same moment, a pool growing under
-load) fails those requests until the file changes, and three missed health
-checks in a row restart Plex in place, as they do for any other outage of
-the database. Nothing reads the old password again afterwards.
+new password within seconds of the Secret changing (1 s to 5 s measured),
+and the kubelet rewrites the file at its next sync of the pod, up to a
+minute and a half later (between 9 s and 90 s after the Secret in seven
+measurements on kind). A connection opened in between is refused; the
+sessions already open are not touched. What that costs a pod is how many
+connections its Plex opens in that time, and it opens one whenever a thread
+finds none free (the shim's pool grows on demand) or wakes one the idle
+parker closed. Seen on a kind pod of this chart, the published image
+(2026-12-30):
+
+- **A quiet pod notices nothing.** Ten rotations with the file up to 69 s
+  behind: at most one connection refused, no health check missed, the same
+  Plex process throughout. Followed to its end, with the role's sessions
+  ended after the file changed, 60 of 60 requests were answered on a
+  password only the file held.
+- **A pod opening connections fails those requests.** Four minutes after
+  its start, 84 were refused in a 6 s wait and one health check was missed.
+  With every session ended in the second the password changed (what a
+  failover of the database at that moment does), 159 were refused in 9 s,
+  the first request failed and one health check was missed. Plex was not
+  restarted in either.
+- **Past 30 s of that, Plex is restarted in place**, as for any other outage
+  of the database: three health checks missed in a row. With the file held
+  back 40 s and every session ended, Plex was restarted at 32 s, was refused
+  as well, and answered 3 s after the file changed, in the same container.
+- **Past 90 s the container restarts.** With the file held back longer, Plex
+  was restarted at 34 s and 59 s, the manager gave the pod up at 89 s
+  ("Plex keeps dying") and the new container, which reads the Secret afresh,
+  was ready 140 s after the password changed.
+
+So a rotation never locks a pod out for good, and costs a pod its streams
+only when its file comes late while it has to open connections. Nothing
+reads the old password again afterwards.
+
+The wait is the kubelet's, and a change to the pod's annotations ends it:
+it syncs the pod at once and rewrites the file (0.4 s to 0.8 s after the
+Secret in four trials, against 46 s and 69 s without). Whoever rotates by
+hand can do that for every Plex pod in the same step:
+
+```sh
+kubectl -n <namespace> annotate pod -l <the Plex pods' labels> \
+  --overwrite password-rotated="$(date +%s)"
+```
 
 **What does not follow.** The proxy and the transcode pools hold no
 database password. The library connection of a pod that reads clustarr's

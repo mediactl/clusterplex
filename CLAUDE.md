@@ -934,8 +934,13 @@ hermetic. The nftables blocklist is only covered by `make test-netns`.
   `subPath` file (`test/manifests/postgres_password_test.go`). The server
   takes a new password about 90 s before the file changes (CloudNativePG at
   once, the kubelet at its sync period), and the connections opened in
-  that window are refused: held sessions are untouched, so this shows only
-  when a rotation meets a failover or a growing pool. A password goes into
+  that window are refused. Held sessions are untouched and a quiet pod
+  notices nothing, but the shim's pool grows on demand, so a pod that has
+  to open connections fails requests and misses health checks: past 30 s
+  Plex is restarted in place, past 90 s the container (kind, 2026-12-30,
+  `docs/configuration.md`, "A rotated password"). A change to the pod's
+  annotations makes the kubelet rewrite the file within a second. A
+  password goes into
   a connection string quoted (`quoteValue`; the shim's `conninfo_value`):
   bare, a space ends it and a backslash escapes what follows.
 
