@@ -32,12 +32,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace
                    WHERE n.nspname = 'plex' AND c.collname = 'icu_root') THEN
         BEGIN
-            CREATE COLLATION plex.icu_root (provider = icu, locale = 'und');
+            CREATE COLLATION plex.icu_root (provider = icu, locale = 'und-u-kn');
         EXCEPTION WHEN OTHERS THEN
             RAISE NOTICE 'plex.icu_root not created (%: %)', SQLSTATE, SQLERRM;
         END;
     END IF;
-END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 57: %', SQLERRM; END $clusterplex_do$;
+END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 59: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$DO $$
 DECLARE
     ns text;
@@ -50,7 +50,7 @@ BEGIN
     EXECUTE format(
         'CREATE OR REPLACE FUNCTION plex.fold(text) RETURNS text LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS %L',
         format('SELECT %I.unaccent(%L::regdictionary, lower($1)) COLLATE "C"', ns, ns || '.unaccent'));
-END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 90: %', SQLERRM; END $clusterplex_do$;
+END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 92: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OR REPLACE FUNCTION plex.fts_lexemes(src text, prefix boolean)
 RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
@@ -60,7 +60,7 @@ AS $$
                || CASE WHEN prefix THEN ':*' ELSE '' END,
                ' & ' ORDER BY l.positions[1])
       FROM unnest(to_tsvector('simple', plex.fold(src))) AS l
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 112: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 114: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OR REPLACE FUNCTION plex.fts_phrase(src text, prefix boolean)
 RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
@@ -81,7 +81,7 @@ AS $$
                || CASE WHEN prefix AND from_end = 1 THEN ':*' ELSE '' END,
                '' ORDER BY pos, lexeme)
       FROM o
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 126: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 128: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OR REPLACE FUNCTION plex.fts_term(tok text, is_phrase boolean)
 RETURNS text
 LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
@@ -113,7 +113,7 @@ BEGIN
     END IF;
     RETURN piece;
 END
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 153: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 155: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OR REPLACE FUNCTION plex.fts_query(term text)
 RETURNS tsquery
 LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
@@ -199,7 +199,7 @@ BEGIN
       FROM unnest(groups) AS g;
     RETURN q::tsquery;
 END
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 202: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 204: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OR REPLACE FUNCTION plex.spellfix_words(src text)
 RETURNS SETOF text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
@@ -207,7 +207,7 @@ AS $$
     SELECT DISTINCT w
       FROM regexp_split_to_table(plex.fold(src) COLLATE "C", '[\s[:punct:]]+') AS w
      WHERE length(w) >= 2
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 296: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 298: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OR REPLACE FUNCTION plex.spellfix_vocab_add()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -227,7 +227,7 @@ BEGIN
     END IF;
     RETURN NULL;
 END
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 305: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 307: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.clean_old_statistics_bandwidth() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -260,7 +260,7 @@ BEGIN
     
     RETURN NEW;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 332: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 334: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.clean_old_statistics_resources() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -282,7 +282,7 @@ BEGIN
     
     RETURN NEW;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 371: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 373: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.cleanup_statistics_bandwidth(days_to_keep integer DEFAULT 7) RETURNS integer
     LANGUAGE plpgsql
     AS $$
@@ -313,12 +313,12 @@ BEGIN
     
     RETURN total_deleted;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 399: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 401: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.group_concat(text, text) RETURNS text
     LANGUAGE sql IMMUTABLE
     AS $_$ 
   SELECT string_agg($1, $2) 
-$_$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 436: %', SQLERRM; END $clusterplex_do$;
+$_$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 438: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.group_concat_bigint(state text, val bigint) RETURNS text
     LANGUAGE plpgsql IMMUTABLE
     AS $$
@@ -329,7 +329,7 @@ BEGIN
         RETURN state || ',' || val::text;
     END IF;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 447: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 449: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.group_concat_int(state text, val integer) RETURNS text
     LANGUAGE plpgsql IMMUTABLE
     AS $$
@@ -340,7 +340,7 @@ BEGIN
         RETURN state || ',' || val::text;
     END IF;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 464: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 466: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.group_concat_text(state text, val text) RETURNS text
     LANGUAGE plpgsql IMMUTABLE
     AS $$
@@ -351,7 +351,7 @@ BEGIN
         RETURN state || ',' || val;
     END IF;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 481: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 483: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.iif(condition boolean, true_val anyelement, false_val anyelement) RETURNS anyelement
     LANGUAGE plpgsql IMMUTABLE
     AS $$
@@ -362,12 +362,12 @@ BEGIN
         RETURN false_val;
     END IF;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 498: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 500: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.integer_equals_text(integer, text) RETURNS boolean
     LANGUAGE sql IMMUTABLE
     AS $_$
     SELECT $1 = $2::integer;
-$_$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 515: %', SQLERRM; END $clusterplex_do$;
+$_$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 517: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.maybe_cleanup_statistics() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -405,7 +405,7 @@ BEGIN
     
     RETURN NEW;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 526: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 528: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.run_statistics_cleanup(p_days_to_keep integer DEFAULT NULL::integer) RETURNS TABLE(table_name text, rows_deleted bigint)
     LANGUAGE plpgsql
     AS $$
@@ -434,7 +434,7 @@ BEGIN
         RETURN NEXT;
     END LOOP;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 570: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 572: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.set_available_at() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -444,7 +444,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 605: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 607: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.sqlite_typeof(val anyelement) RETURNS text
     LANGUAGE plpgsql IMMUTABLE
     AS $$
@@ -460,12 +460,12 @@ BEGIN
         ELSE RETURN 'text';
     END CASE;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 621: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 623: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.text_equals_integer(text, integer) RETURNS boolean
     LANGUAGE sql IMMUTABLE
     AS $_$
     SELECT $1::integer = $2;
-$_$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 643: %', SQLERRM; END $clusterplex_do$;
+$_$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 645: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE FUNCTION plex.unixepoch(ts text DEFAULT 'now'::text, modifier text DEFAULT NULL::text) RETURNS bigint
     LANGUAGE plpgsql STABLE
     AS $$
@@ -484,33 +484,33 @@ BEGIN
 
     RETURN EXTRACT(EPOCH FROM result)::bigint;
 END;
-$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 654: %', SQLERRM; END $clusterplex_do$;
+$$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 656: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE AGGREGATE plex.group_concat(integer) (
     SFUNC = plex.group_concat_int,
     STYPE = text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 679: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 681: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE AGGREGATE plex.group_concat(bigint) (
     SFUNC = plex.group_concat_bigint,
     STYPE = text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 689: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 691: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE AGGREGATE plex.group_concat(text) (
     SFUNC = plex.group_concat_text,
     STYPE = text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 699: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 701: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OPERATOR plex.= (
     FUNCTION = plex.integer_equals_text,
     LEFTARG = integer,
     RIGHTARG = text,
     COMMUTATOR = OPERATOR(plex.=)
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 709: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 711: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE OPERATOR plex.= (
     FUNCTION = plex.text_equals_integer,
     LEFTARG = text,
     RIGHTARG = integer,
     COMMUTATOR = OPERATOR(plex.=)
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 721: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$SET default_tablespace = ''$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 729: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$SET default_table_access_method = heap$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 731: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 723: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$SET default_tablespace = ''$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 731: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$SET default_table_access_method = heap$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 733: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.accounts (
     id integer NOT NULL,
     name text,
@@ -518,17 +518,17 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.accounts (
     updated_at bigint,
     default_audio_language text,
     default_subtitle_language text,
-    auto_select_subtitle integer DEFAULT 1,
-    auto_select_audio integer DEFAULT 1
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 737: %', SQLERRM; END $clusterplex_do$;
+    auto_select_subtitle integer DEFAULT 0,
+    auto_select_audio integer DEFAULT 0
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 739: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.accounts_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 753: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.accounts_id_seq OWNED BY plex.accounts.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 766: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 755: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.accounts_id_seq OWNED BY plex.accounts.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 768: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.activities (
     id integer NOT NULL,
     parent_id integer,
@@ -539,15 +539,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.activities 
     started_at bigint,
     finished_at bigint,
     cancelled integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 773: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 775: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.activities_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 790: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.activities_id_seq OWNED BY plex.activities.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 803: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 792: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.activities_id_seq OWNED BY plex.activities.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 805: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.blobs (
     id integer NOT NULL,
     blob bytea,
@@ -556,15 +556,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.blobs (
     linked_guid text,
     created_at bigint,
     blob_type integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 810: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 812: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.blobs_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 825: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.blobs_id_seq OWNED BY plex.blobs.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 838: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 827: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.blobs_id_seq OWNED BY plex.blobs.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 840: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.custom_channels (
     id integer NOT NULL,
     name text,
@@ -575,15 +575,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.custom_chan
     visibility integer,
     displayed_on integer,
     content_rating text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 847: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 849: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.custom_channels_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 864: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.custom_channels_id_seq OWNED BY plex.custom_channels.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 877: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 866: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.custom_channels_id_seq OWNED BY plex.custom_channels.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 879: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.devices (
     id integer NOT NULL,
     identifier text,
@@ -591,15 +591,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.devices (
     created_at bigint,
     updated_at bigint,
     platform text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 884: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 886: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.devices_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 898: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.devices_id_seq OWNED BY plex.devices.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 911: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 900: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.devices_id_seq OWNED BY plex.devices.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 913: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.directories (
     id integer NOT NULL,
     library_section_id integer,
@@ -608,15 +608,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.directories
     created_at bigint,
     updated_at bigint,
     deleted_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 918: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 920: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.directories_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 933: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.directories_id_seq OWNED BY plex.directories.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 946: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 935: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.directories_id_seq OWNED BY plex.directories.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 948: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.download_queue_items (
     id integer NOT NULL,
     queue_id integer,
@@ -630,29 +630,29 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.download_qu
     media_part_id integer,
     expiration bigint,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 953: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 955: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.download_queue_items_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 973: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.download_queue_items_id_seq OWNED BY plex.download_queue_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 986: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 975: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.download_queue_items_id_seq OWNED BY plex.download_queue_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 988: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.download_queues (
     id integer NOT NULL,
     owner integer,
     client_identifier text,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 993: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 995: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.download_queues_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1005: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.download_queues_id_seq OWNED BY plex.download_queues.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1018: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1007: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.download_queues_id_seq OWNED BY plex.download_queues.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1020: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.external_metadata_items (
     id integer,
     external_metadata_source_id integer,
@@ -665,22 +665,22 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.external_me
     added_at integer,
     updated_at integer,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1025: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1027: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.external_metadata_sources (
     id integer NOT NULL,
     uri text,
     source_title text,
     user_title text,
     online integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1044: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1046: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.external_metadata_sources_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1057: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.external_metadata_sources_id_seq OWNED BY plex.external_metadata_sources.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1070: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1059: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.external_metadata_sources_id_seq OWNED BY plex.external_metadata_sources.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1072: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_items (
     id integer NOT NULL,
     library_section_id integer,
@@ -735,23 +735,23 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_it
     user_square_art_url text,
     is_adult integer,
     metadata_agent_provider_group_id integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1077: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_items ALTER COLUMN library_section_id SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1132: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_items ALTER COLUMN metadata_type SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1133: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1079: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_items ALTER COLUMN library_section_id SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1134: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_items ALTER COLUMN metadata_type SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1135: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE VIEW plex.fts4_metadata_titles AS
  SELECT metadata_items.id AS rowid,
     metadata_items.id AS docid,
     metadata_items.title,
     metadata_items.title_sort,
     metadata_items.original_title
-   FROM plex.metadata_items$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1147: %', SQLERRM; END $clusterplex_do$;
+   FROM plex.metadata_items$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1149: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE VIEW plex.fts4_metadata_titles_icu AS
  SELECT metadata_items.id AS rowid,
     metadata_items.id AS docid,
     metadata_items.title,
     metadata_items.title_sort,
     metadata_items.original_title
-   FROM plex.metadata_items$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1160: %', SQLERRM; END $clusterplex_do$;
+   FROM plex.metadata_items$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1162: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.tags (
     id integer NOT NULL,
     metadata_item_id integer,
@@ -766,23 +766,23 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.tags (
     extra_data text,
     key text,
     parent_id integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1173: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1175: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE VIEW plex.fts4_tag_titles AS
  SELECT tags.id AS rowid,
     tags.id AS docid,
     tags.tag,
     tags.tag AS title
-   FROM plex.tags$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1194: %', SQLERRM; END $clusterplex_do$;
+   FROM plex.tags$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1196: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE VIEW plex.fts4_tag_titles_icu AS
  SELECT tags.id AS rowid,
     tags.id AS docid,
     tags.tag,
     tags.tag AS title
-   FROM plex.tags$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1206: %', SQLERRM; END $clusterplex_do$;
+   FROM plex.tags$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1208: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.spellfix_vocab (
     word text NOT NULL,
     CONSTRAINT spellfix_vocab_pkey PRIMARY KEY (word)
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1223: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1225: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$DO $$
 DECLARE
     ns text;
@@ -812,7 +812,7 @@ BEGIN
              ORDER BY %I.similarity(v.word, q.w) DESC, v.word
              LIMIT n
         $b$ $f$, ns, ns, ns, ns);
-END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1233: %', SQLERRM; END $clusterplex_do$;
+END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1235: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.hub_templates (
     id integer NOT NULL,
     section text,
@@ -822,29 +822,29 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.hub_templat
     recommended_visibility integer,
     "order" double precision,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1269: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1271: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.hub_templates_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1285: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.hub_templates_id_seq OWNED BY plex.hub_templates.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1298: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1287: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.hub_templates_id_seq OWNED BY plex.hub_templates.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1300: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.library_section_permissions (
     id integer NOT NULL,
     library_section_id integer,
     account_id integer,
     permission integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1305: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1307: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.library_section_permissions_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1317: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.library_section_permissions_id_seq OWNED BY plex.library_section_permissions.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1330: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1319: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.library_section_permissions_id_seq OWNED BY plex.library_section_permissions.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1332: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.library_sections (
     id integer NOT NULL,
     library_id bigint,
@@ -869,15 +869,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.library_sec
     changed_at bigint DEFAULT 0,
     content_changed_at bigint DEFAULT 0,
     metadata_agent_provider_group_id integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1337: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1339: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.library_sections_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1368: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.library_sections_id_seq OWNED BY plex.library_sections.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1381: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1370: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.library_sections_id_seq OWNED BY plex.library_sections.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1383: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.locatables (
     id integer NOT NULL,
     location_id integer NOT NULL,
@@ -887,61 +887,61 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.locatables 
     updated_at bigint,
     extra_data text,
     geocoding_version integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1388: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1390: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.locatables_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1404: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.locatables_id_seq OWNED BY plex.locatables.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1417: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1406: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.locatables_id_seq OWNED BY plex.locatables.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1419: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.location_places (
     id integer NOT NULL,
     location_id integer,
     guid text NOT NULL
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1424: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1426: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.location_places_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1435: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.location_places_id_seq OWNED BY plex.location_places.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1448: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1437: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.location_places_id_seq OWNED BY plex.location_places.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1450: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.locations (
     id integer NOT NULL,
     lat_min double precision,
     lat_max double precision,
     lon_min double precision,
     lon_max double precision
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1455: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1457: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.locations_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1468: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.locations_id_seq OWNED BY plex.locations.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1481: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1470: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.locations_id_seq OWNED BY plex.locations.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1483: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.locations_node (
     nodeno integer,
     data bytea
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1488: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1490: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.locations_parent (
     nodeno integer,
     parentnode integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1498: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1500: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.locations_rowid (
     rowid integer,
     nodeno integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1508: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1510: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.maintenance_control (
     table_name text NOT NULL,
     last_cleanup timestamp without time zone DEFAULT '1970-01-01 00:00:00'::timestamp without time zone,
     cleanup_interval interval DEFAULT '01:00:00'::interval,
     retention_days integer DEFAULT 7
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1518: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1520: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_grabs (
     id integer NOT NULL,
     uuid text,
@@ -952,15 +952,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_grabs
     extra_data text,
     created_at bigint,
     updated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1530: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1532: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_grabs_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1547: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_grabs_id_seq OWNED BY plex.media_grabs.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1560: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1549: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_grabs_id_seq OWNED BY plex.media_grabs.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1562: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_item_settings (
     id integer NOT NULL,
     account_id integer,
@@ -968,15 +968,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_item_
     settings text,
     created_at bigint,
     updated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1567: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1569: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_item_settings_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1581: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_item_settings_id_seq OWNED BY plex.media_item_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1594: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1583: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_item_settings_id_seq OWNED BY plex.media_item_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1596: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_items (
     id integer NOT NULL,
     library_section_id integer,
@@ -1011,15 +1011,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_items
     begins_at bigint,
     ends_at bigint,
     color_trc text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1601: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1603: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_items_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1642: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_items_id_seq OWNED BY plex.media_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1655: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1644: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_items_id_seq OWNED BY plex.media_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1657: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_part_settings (
     id integer NOT NULL,
     account_id integer,
@@ -1030,15 +1030,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_part_
     created_at bigint,
     updated_at bigint,
     changed_at bigint DEFAULT 0
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1662: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1664: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_part_settings_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1679: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_part_settings_id_seq OWNED BY plex.media_part_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1692: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1681: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_part_settings_id_seq OWNED BY plex.media_part_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1694: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_parts (
     id integer NOT NULL,
     media_item_id integer,
@@ -1053,15 +1053,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_parts
     updated_at bigint,
     deleted_at bigint,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1699: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1701: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_parts_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1720: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_parts_id_seq OWNED BY plex.media_parts.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1733: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1722: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_parts_id_seq OWNED BY plex.media_parts.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1735: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_provider_resources (
     id integer NOT NULL,
     parent_id integer,
@@ -1077,15 +1077,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_provi
     created_at bigint,
     updated_at bigint,
     data bytea
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1740: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1742: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_provider_resources_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1762: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_provider_resources_id_seq OWNED BY plex.media_provider_resources.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1775: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1764: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_provider_resources_id_seq OWNED BY plex.media_provider_resources.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1777: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_stream_settings (
     id integer NOT NULL,
     account_id integer,
@@ -1093,15 +1093,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_strea
     extra_data text,
     created_at bigint,
     updated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1782: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1784: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_stream_settings_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1796: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_stream_settings_id_seq OWNED BY plex.media_stream_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1809: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1798: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_stream_settings_id_seq OWNED BY plex.media_stream_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1811: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_streams (
     id integer NOT NULL,
     stream_type_id integer,
@@ -1119,15 +1119,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_strea
     "default" integer DEFAULT 0,
     forced integer DEFAULT 0,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1816: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1818: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_streams_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1840: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_streams_id_seq OWNED BY plex.media_streams.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1853: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1842: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_streams_id_seq OWNED BY plex.media_streams.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1855: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_subscriptions (
     id integer NOT NULL,
     "order" double precision,
@@ -1138,29 +1138,29 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.media_subsc
     extra_data text,
     created_at bigint,
     updated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1860: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1862: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.media_subscriptions_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1877: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_subscriptions_id_seq OWNED BY plex.media_subscriptions.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1890: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1879: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.media_subscriptions_id_seq OWNED BY plex.media_subscriptions.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1892: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_agent_provider_group_items (
     id integer NOT NULL,
     metadata_agent_provider_group_id integer NOT NULL,
     metadata_agent_provider_id integer NOT NULL,
     "order" double precision
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1897: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1899: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_agent_provider_group_items_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1909: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_agent_provider_group_items_id_seq OWNED BY plex.metadata_agent_provider_group_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1922: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1911: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_agent_provider_group_items_id_seq OWNED BY plex.metadata_agent_provider_group_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1924: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_agent_provider_groups (
     id integer NOT NULL,
     title text,
@@ -1168,15 +1168,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_ag
     created_at bigint NOT NULL,
     updated_at bigint NOT NULL,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1929: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1931: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_agent_provider_groups_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1943: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_agent_provider_groups_id_seq OWNED BY plex.metadata_agent_provider_groups.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1956: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1945: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_agent_provider_groups_id_seq OWNED BY plex.metadata_agent_provider_groups.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1958: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_agent_providers (
     id integer NOT NULL,
     identifier text,
@@ -1188,43 +1188,43 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_ag
     created_at bigint NOT NULL,
     updated_at bigint NOT NULL,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1963: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1965: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_agent_providers_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1981: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_agent_providers_id_seq OWNED BY plex.metadata_agent_providers.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1994: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1983: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_agent_providers_id_seq OWNED BY plex.metadata_agent_providers.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 1996: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_item_accounts (
     id integer NOT NULL,
     account_id integer,
     metadata_item_id integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2001: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2003: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_item_accounts_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2012: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_accounts_id_seq OWNED BY plex.metadata_item_accounts.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2025: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2014: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_accounts_id_seq OWNED BY plex.metadata_item_accounts.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2027: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_item_clusterings (
     id integer NOT NULL,
     metadata_item_id integer,
     metadata_item_cluster_id integer,
     index integer,
     version integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2032: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2034: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_item_clusterings_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2045: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_clusterings_id_seq OWNED BY plex.metadata_item_clusterings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2058: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2047: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_clusterings_id_seq OWNED BY plex.metadata_item_clusterings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2060: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_item_clusters (
     id integer NOT NULL,
     zoom_level integer,
@@ -1234,15 +1234,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_it
     starts_at bigint,
     ends_at bigint,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2065: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2067: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_item_clusters_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2081: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_clusters_id_seq OWNED BY plex.metadata_item_clusters.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2094: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2083: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_clusters_id_seq OWNED BY plex.metadata_item_clusters.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2096: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_item_setting_markers (
     id integer NOT NULL,
     marker_type integer NOT NULL,
@@ -1253,15 +1253,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_it
     created_at bigint,
     updated_at bigint,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2101: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2103: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_item_setting_markers_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2118: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_setting_markers_id_seq OWNED BY plex.metadata_item_setting_markers.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2131: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2120: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_setting_markers_id_seq OWNED BY plex.metadata_item_setting_markers.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2133: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_item_settings (
     id integer NOT NULL,
     account_id integer,
@@ -1277,15 +1277,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_it
     changed_at bigint DEFAULT 0,
     extra_data text,
     last_rated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2138: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2140: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_item_settings_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2160: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_settings_id_seq OWNED BY plex.metadata_item_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2173: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2162: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_settings_id_seq OWNED BY plex.metadata_item_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2175: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_item_views (
     id integer NOT NULL,
     account_id integer,
@@ -1303,23 +1303,23 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_it
     originally_available_at bigint,
     device_id integer,
     view_type integer DEFAULT 0
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2180: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2182: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_item_views_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2204: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_views_id_seq OWNED BY plex.metadata_item_views.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2217: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2206: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_item_views_id_seq OWNED BY plex.metadata_item_views.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2219: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_items_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2224: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_items_id_seq OWNED BY plex.metadata_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2237: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2226: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_items_id_seq OWNED BY plex.metadata_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2239: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_relations (
     id integer NOT NULL,
     metadata_item_id integer,
@@ -1327,19 +1327,19 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_re
     relation_type integer,
     created_at bigint,
     updated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2246: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2248: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.metadata_relations_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2260: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_relations_id_seq OWNED BY plex.metadata_relations.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2273: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2262: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.metadata_relations_id_seq OWNED BY plex.metadata_relations.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2275: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.metadata_subscription_desired_items (
     sub_id integer,
     remote_id text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2280: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2282: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.play_queue_generators (
     id integer NOT NULL,
     playlist_id integer,
@@ -1354,15 +1354,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.play_queue_
     recursive integer,
     type integer,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2290: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2292: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.play_queue_generators_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2311: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.play_queue_generators_id_seq OWNED BY plex.play_queue_generators.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2324: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2313: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.play_queue_generators_id_seq OWNED BY plex.play_queue_generators.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2326: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.play_queue_items (
     id integer NOT NULL,
     play_queue_id integer,
@@ -1370,15 +1370,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.play_queue_
     "order" double precision,
     up_next integer,
     play_queue_generator_id integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2331: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2333: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.play_queue_items_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2345: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.play_queue_items_id_seq OWNED BY plex.play_queue_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2358: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2347: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.play_queue_items_id_seq OWNED BY plex.play_queue_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2360: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.play_queues (
     id integer NOT NULL,
     client_identifier text,
@@ -1400,15 +1400,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.play_queues
     total_items_count integer,
     generator_generator_ids bytea,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2365: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2367: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.play_queues_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2393: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.play_queues_id_seq OWNED BY plex.play_queues.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2406: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2395: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.play_queues_id_seq OWNED BY plex.play_queues.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2408: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.plugin_prefixes (
     id integer NOT NULL,
     plugin_id integer,
@@ -1420,15 +1420,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.plugin_pref
     share integer,
     has_store_services integer,
     prefs integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2413: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2415: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.plugin_prefixes_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2431: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.plugin_prefixes_id_seq OWNED BY plex.plugin_prefixes.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2444: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2433: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.plugin_prefixes_id_seq OWNED BY plex.plugin_prefixes.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2446: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.plugins (
     id integer NOT NULL,
     identifier text,
@@ -1437,49 +1437,49 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.plugins (
     installed_at bigint,
     accessed_at bigint,
     modified_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2451: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2453: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.plugins_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2466: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.plugins_id_seq OWNED BY plex.plugins.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2479: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2468: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.plugins_id_seq OWNED BY plex.plugins.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2481: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.preferences (
     id integer NOT NULL,
     name text,
     value text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2486: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2488: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.preferences_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2497: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.preferences_id_seq OWNED BY plex.preferences.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2510: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2499: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.preferences_id_seq OWNED BY plex.preferences.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2512: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.remote_id_translation (
     id integer NOT NULL,
     type integer,
     local_id integer,
     remote_id text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2517: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2519: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.remote_id_translation_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2529: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.remote_id_translation_id_seq OWNED BY plex.remote_id_translation.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2542: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2531: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.remote_id_translation_id_seq OWNED BY plex.remote_id_translation.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2544: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.schema_migrations (
     version text NOT NULL,
     rollback_sql text,
     optimize_on_rollback integer,
     min_version text,
     id serial NOT NULL
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2549: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2551: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.section_locations (
     id integer NOT NULL,
     library_section_id integer,
@@ -1488,15 +1488,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.section_loc
     scanned_at bigint,
     created_at bigint,
     updated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2562: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2564: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.section_locations_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2577: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.section_locations_id_seq OWNED BY plex.section_locations.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2590: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2579: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.section_locations_id_seq OWNED BY plex.section_locations.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2592: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.statistics_bandwidth (
     id integer NOT NULL,
     account_id integer,
@@ -1505,15 +1505,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.statistics_
     at bigint,
     lan integer,
     bytes bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2599: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2601: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.statistics_bandwidth_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2614: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.statistics_bandwidth_id_seq OWNED BY plex.statistics_bandwidth.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2627: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2616: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.statistics_bandwidth_id_seq OWNED BY plex.statistics_bandwidth.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2629: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.statistics_media (
     id integer NOT NULL,
     account_id integer,
@@ -1523,15 +1523,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.statistics_
     metadata_type integer,
     count integer,
     duration integer
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2634: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2636: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.statistics_media_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2650: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.statistics_media_id_seq OWNED BY plex.statistics_media.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2663: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2652: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.statistics_media_id_seq OWNED BY plex.statistics_media.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2665: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.statistics_resources (
     id integer NOT NULL,
     timespan integer,
@@ -1540,15 +1540,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.statistics_
     process_cpu_utilization double precision,
     host_memory_utilization double precision,
     process_memory_utilization double precision
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2670: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2672: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.statistics_resources_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2685: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.statistics_resources_id_seq OWNED BY plex.statistics_resources.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2698: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2687: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.statistics_resources_id_seq OWNED BY plex.statistics_resources.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2700: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.taggings (
     id integer NOT NULL,
     metadata_item_id integer,
@@ -1560,25 +1560,25 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.taggings (
     thumb_url text,
     created_at bigint,
     extra_data text
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2705: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.taggings ALTER COLUMN metadata_item_id SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2717: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.taggings ALTER COLUMN tag_id SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2718: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2707: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.taggings ALTER COLUMN metadata_item_id SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2719: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.taggings ALTER COLUMN tag_id SET STATISTICS 200$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2720: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.taggings_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2725: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.taggings_id_seq OWNED BY plex.taggings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2738: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2727: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.taggings_id_seq OWNED BY plex.taggings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2740: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.tags_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2745: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.tags_id_seq OWNED BY plex.tags.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2758: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2747: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.tags_id_seq OWNED BY plex.tags.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2760: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.versioned_metadata_items (
     id integer NOT NULL,
     metadata_item_id integer,
@@ -1590,15 +1590,15 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.versioned_m
     version_media_id integer,
     media_decision integer,
     file_size bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2767: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2769: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.versioned_metadata_items_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2785: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.versioned_metadata_items_id_seq OWNED BY plex.versioned_metadata_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2798: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2787: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.versioned_metadata_items_id_seq OWNED BY plex.versioned_metadata_items.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2800: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.view_settings (
     id integer NOT NULL,
     account_id integer,
@@ -1609,288 +1609,288 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TABLE plex.view_settin
     sort_asc integer,
     created_at bigint,
     updated_at bigint
-)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2805: %', SQLERRM; END $clusterplex_do$;
+)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2807: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE SEQUENCE plex.view_settings_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
     NO MAXVALUE
-    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2822: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.view_settings_id_seq OWNED BY plex.view_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2835: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.accounts ALTER COLUMN id SET DEFAULT nextval('plex.accounts_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2842: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.activities ALTER COLUMN id SET DEFAULT nextval('plex.activities_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2849: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.blobs ALTER COLUMN id SET DEFAULT nextval('plex.blobs_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2856: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.custom_channels ALTER COLUMN id SET DEFAULT nextval('plex.custom_channels_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2863: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.devices ALTER COLUMN id SET DEFAULT nextval('plex.devices_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2870: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.directories ALTER COLUMN id SET DEFAULT nextval('plex.directories_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2877: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.download_queue_items ALTER COLUMN id SET DEFAULT nextval('plex.download_queue_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2884: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.download_queues ALTER COLUMN id SET DEFAULT nextval('plex.download_queues_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2891: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.external_metadata_sources ALTER COLUMN id SET DEFAULT nextval('plex.external_metadata_sources_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2898: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.hub_templates ALTER COLUMN id SET DEFAULT nextval('plex.hub_templates_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2905: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.library_section_permissions ALTER COLUMN id SET DEFAULT nextval('plex.library_section_permissions_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2912: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.library_sections ALTER COLUMN id SET DEFAULT nextval('plex.library_sections_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2919: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.locatables ALTER COLUMN id SET DEFAULT nextval('plex.locatables_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2926: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.location_places ALTER COLUMN id SET DEFAULT nextval('plex.location_places_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2933: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.locations ALTER COLUMN id SET DEFAULT nextval('plex.locations_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2940: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_grabs ALTER COLUMN id SET DEFAULT nextval('plex.media_grabs_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2947: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_item_settings ALTER COLUMN id SET DEFAULT nextval('plex.media_item_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2954: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_items ALTER COLUMN id SET DEFAULT nextval('plex.media_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2961: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_part_settings ALTER COLUMN id SET DEFAULT nextval('plex.media_part_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2968: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_parts ALTER COLUMN id SET DEFAULT nextval('plex.media_parts_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2975: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_provider_resources ALTER COLUMN id SET DEFAULT nextval('plex.media_provider_resources_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2982: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_stream_settings ALTER COLUMN id SET DEFAULT nextval('plex.media_stream_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2989: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_streams ALTER COLUMN id SET DEFAULT nextval('plex.media_streams_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2996: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_subscriptions ALTER COLUMN id SET DEFAULT nextval('plex.media_subscriptions_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3003: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_provider_group_items ALTER COLUMN id SET DEFAULT nextval('plex.metadata_agent_provider_group_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3010: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_provider_groups ALTER COLUMN id SET DEFAULT nextval('plex.metadata_agent_provider_groups_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3017: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_providers ALTER COLUMN id SET DEFAULT nextval('plex.metadata_agent_providers_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3024: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_accounts ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_accounts_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3031: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_clusterings ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_clusterings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3038: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_clusters ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_clusters_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3045: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_setting_markers ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_setting_markers_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3052: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_settings ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3059: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_views ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_views_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3066: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_items ALTER COLUMN id SET DEFAULT nextval('plex.metadata_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3073: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_relations ALTER COLUMN id SET DEFAULT nextval('plex.metadata_relations_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3080: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queue_generators ALTER COLUMN id SET DEFAULT nextval('plex.play_queue_generators_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3087: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queue_items ALTER COLUMN id SET DEFAULT nextval('plex.play_queue_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3094: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queues ALTER COLUMN id SET DEFAULT nextval('plex.play_queues_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3101: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.plugin_prefixes ALTER COLUMN id SET DEFAULT nextval('plex.plugin_prefixes_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3108: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.plugins ALTER COLUMN id SET DEFAULT nextval('plex.plugins_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3115: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.preferences ALTER COLUMN id SET DEFAULT nextval('plex.preferences_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3122: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.remote_id_translation ALTER COLUMN id SET DEFAULT nextval('plex.remote_id_translation_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3129: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.section_locations ALTER COLUMN id SET DEFAULT nextval('plex.section_locations_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3136: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_bandwidth ALTER COLUMN id SET DEFAULT nextval('plex.statistics_bandwidth_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3143: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_media ALTER COLUMN id SET DEFAULT nextval('plex.statistics_media_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3150: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_resources ALTER COLUMN id SET DEFAULT nextval('plex.statistics_resources_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3157: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.taggings ALTER COLUMN id SET DEFAULT nextval('plex.taggings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3164: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.tags ALTER COLUMN id SET DEFAULT nextval('plex.tags_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3171: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.versioned_metadata_items ALTER COLUMN id SET DEFAULT nextval('plex.versioned_metadata_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3178: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.view_settings ALTER COLUMN id SET DEFAULT nextval('plex.view_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3185: %', SQLERRM; END $clusterplex_do$;
+    CACHE 1$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2824: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER SEQUENCE plex.view_settings_id_seq OWNED BY plex.view_settings.id$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2837: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.accounts ALTER COLUMN id SET DEFAULT nextval('plex.accounts_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2844: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.activities ALTER COLUMN id SET DEFAULT nextval('plex.activities_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2851: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.blobs ALTER COLUMN id SET DEFAULT nextval('plex.blobs_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2858: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.custom_channels ALTER COLUMN id SET DEFAULT nextval('plex.custom_channels_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2865: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.devices ALTER COLUMN id SET DEFAULT nextval('plex.devices_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2872: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.directories ALTER COLUMN id SET DEFAULT nextval('plex.directories_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2879: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.download_queue_items ALTER COLUMN id SET DEFAULT nextval('plex.download_queue_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2886: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.download_queues ALTER COLUMN id SET DEFAULT nextval('plex.download_queues_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2893: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.external_metadata_sources ALTER COLUMN id SET DEFAULT nextval('plex.external_metadata_sources_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2900: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.hub_templates ALTER COLUMN id SET DEFAULT nextval('plex.hub_templates_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2907: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.library_section_permissions ALTER COLUMN id SET DEFAULT nextval('plex.library_section_permissions_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2914: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.library_sections ALTER COLUMN id SET DEFAULT nextval('plex.library_sections_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2921: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.locatables ALTER COLUMN id SET DEFAULT nextval('plex.locatables_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2928: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.location_places ALTER COLUMN id SET DEFAULT nextval('plex.location_places_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2935: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.locations ALTER COLUMN id SET DEFAULT nextval('plex.locations_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2942: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_grabs ALTER COLUMN id SET DEFAULT nextval('plex.media_grabs_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2949: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_item_settings ALTER COLUMN id SET DEFAULT nextval('plex.media_item_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2956: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_items ALTER COLUMN id SET DEFAULT nextval('plex.media_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2963: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_part_settings ALTER COLUMN id SET DEFAULT nextval('plex.media_part_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2970: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_parts ALTER COLUMN id SET DEFAULT nextval('plex.media_parts_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2977: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_provider_resources ALTER COLUMN id SET DEFAULT nextval('plex.media_provider_resources_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2984: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_stream_settings ALTER COLUMN id SET DEFAULT nextval('plex.media_stream_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2991: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_streams ALTER COLUMN id SET DEFAULT nextval('plex.media_streams_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 2998: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_subscriptions ALTER COLUMN id SET DEFAULT nextval('plex.media_subscriptions_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3005: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_provider_group_items ALTER COLUMN id SET DEFAULT nextval('plex.metadata_agent_provider_group_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3012: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_provider_groups ALTER COLUMN id SET DEFAULT nextval('plex.metadata_agent_provider_groups_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3019: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_providers ALTER COLUMN id SET DEFAULT nextval('plex.metadata_agent_providers_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3026: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_accounts ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_accounts_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3033: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_clusterings ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_clusterings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3040: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_clusters ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_clusters_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3047: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_setting_markers ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_setting_markers_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3054: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_settings ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3061: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_views ALTER COLUMN id SET DEFAULT nextval('plex.metadata_item_views_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3068: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_items ALTER COLUMN id SET DEFAULT nextval('plex.metadata_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3075: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_relations ALTER COLUMN id SET DEFAULT nextval('plex.metadata_relations_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3082: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queue_generators ALTER COLUMN id SET DEFAULT nextval('plex.play_queue_generators_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3089: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queue_items ALTER COLUMN id SET DEFAULT nextval('plex.play_queue_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3096: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queues ALTER COLUMN id SET DEFAULT nextval('plex.play_queues_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3103: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.plugin_prefixes ALTER COLUMN id SET DEFAULT nextval('plex.plugin_prefixes_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3110: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.plugins ALTER COLUMN id SET DEFAULT nextval('plex.plugins_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3117: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.preferences ALTER COLUMN id SET DEFAULT nextval('plex.preferences_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3124: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.remote_id_translation ALTER COLUMN id SET DEFAULT nextval('plex.remote_id_translation_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3131: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.section_locations ALTER COLUMN id SET DEFAULT nextval('plex.section_locations_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3138: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_bandwidth ALTER COLUMN id SET DEFAULT nextval('plex.statistics_bandwidth_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3145: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_media ALTER COLUMN id SET DEFAULT nextval('plex.statistics_media_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3152: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_resources ALTER COLUMN id SET DEFAULT nextval('plex.statistics_resources_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3159: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.taggings ALTER COLUMN id SET DEFAULT nextval('plex.taggings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3166: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.tags ALTER COLUMN id SET DEFAULT nextval('plex.tags_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3173: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.versioned_metadata_items ALTER COLUMN id SET DEFAULT nextval('plex.versioned_metadata_items_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3180: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.view_settings ALTER COLUMN id SET DEFAULT nextval('plex.view_settings_id_seq'::regclass)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3187: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.accounts
-    ADD CONSTRAINT accounts_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3192: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT accounts_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3194: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.activities
-    ADD CONSTRAINT activities_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3200: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT activities_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3202: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.blobs
-    ADD CONSTRAINT blobs_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3208: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT blobs_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3210: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.custom_channels
-    ADD CONSTRAINT custom_channels_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3216: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT custom_channels_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3218: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.devices
-    ADD CONSTRAINT devices_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3224: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT devices_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3226: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.directories
-    ADD CONSTRAINT directories_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3232: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT directories_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3234: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.download_queue_items
-    ADD CONSTRAINT download_queue_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3240: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT download_queue_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3242: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.download_queues
-    ADD CONSTRAINT download_queues_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3248: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT download_queues_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3250: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.external_metadata_sources
-    ADD CONSTRAINT external_metadata_sources_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3256: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT external_metadata_sources_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3258: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.hub_templates
-    ADD CONSTRAINT hub_templates_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3264: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT hub_templates_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3266: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.library_section_permissions
-    ADD CONSTRAINT library_section_permissions_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3272: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT library_section_permissions_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3274: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.library_sections
-    ADD CONSTRAINT library_sections_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3280: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT library_sections_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3282: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.locatables
-    ADD CONSTRAINT locatables_location_id_locatable_id_locatable_type_key UNIQUE (location_id, locatable_id, locatable_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3288: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT locatables_location_id_locatable_id_locatable_type_key UNIQUE (location_id, locatable_id, locatable_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3290: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.locatables
-    ADD CONSTRAINT locatables_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3296: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT locatables_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3298: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.location_places
-    ADD CONSTRAINT location_places_location_id_guid_key UNIQUE (location_id, guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3304: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT location_places_location_id_guid_key UNIQUE (location_id, guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3306: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.location_places
-    ADD CONSTRAINT location_places_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3312: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT location_places_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3314: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.locations
-    ADD CONSTRAINT locations_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3320: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT locations_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3322: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.maintenance_control
-    ADD CONSTRAINT maintenance_control_pkey PRIMARY KEY (table_name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3328: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT maintenance_control_pkey PRIMARY KEY (table_name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3330: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_grabs
-    ADD CONSTRAINT media_grabs_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3336: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_grabs_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3338: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_item_settings
-    ADD CONSTRAINT media_item_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3344: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_item_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3346: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_items
-    ADD CONSTRAINT media_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3352: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3354: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_part_settings
-    ADD CONSTRAINT media_part_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3360: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_part_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3362: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_parts
-    ADD CONSTRAINT media_parts_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3368: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_parts_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3370: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_provider_resources
-    ADD CONSTRAINT media_provider_resources_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3376: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_provider_resources_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3378: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_stream_settings
-    ADD CONSTRAINT media_stream_settings_media_stream_id_account_id_key UNIQUE (media_stream_id, account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3384: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_stream_settings_media_stream_id_account_id_key UNIQUE (media_stream_id, account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3386: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_stream_settings
-    ADD CONSTRAINT media_stream_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3392: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_stream_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3394: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_streams
-    ADD CONSTRAINT media_streams_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3400: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_streams_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3402: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.media_subscriptions
-    ADD CONSTRAINT media_subscriptions_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3408: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT media_subscriptions_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3410: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_provider_group_items
-    ADD CONSTRAINT metadata_agent_provider_group_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3416: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_agent_provider_group_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3418: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_provider_groups
-    ADD CONSTRAINT metadata_agent_provider_groups_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3424: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_agent_provider_groups_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3426: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_agent_providers
-    ADD CONSTRAINT metadata_agent_providers_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3432: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_agent_providers_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3434: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_accounts
-    ADD CONSTRAINT metadata_item_accounts_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3440: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_item_accounts_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3442: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_clusterings
-    ADD CONSTRAINT metadata_item_clusterings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3448: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_item_clusterings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3450: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_clusters
-    ADD CONSTRAINT metadata_item_clusters_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3456: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_item_clusters_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3458: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_setting_markers
-    ADD CONSTRAINT metadata_item_setting_markers_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3464: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_item_setting_markers_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3466: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_settings
-    ADD CONSTRAINT metadata_item_settings_account_guid_unique UNIQUE (account_id, guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3472: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_item_settings_account_guid_unique UNIQUE (account_id, guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3474: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_settings
-    ADD CONSTRAINT metadata_item_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3480: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_item_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3482: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_item_views
-    ADD CONSTRAINT metadata_item_views_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3488: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_item_views_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3490: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_items
-    ADD CONSTRAINT metadata_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3496: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3498: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.metadata_relations
-    ADD CONSTRAINT metadata_relations_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3504: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT metadata_relations_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3506: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queue_generators
-    ADD CONSTRAINT play_queue_generators_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3512: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT play_queue_generators_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3514: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queue_items
-    ADD CONSTRAINT play_queue_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3520: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT play_queue_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3522: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.play_queues
-    ADD CONSTRAINT play_queues_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3528: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT play_queues_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3530: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.plugin_prefixes
-    ADD CONSTRAINT plugin_prefixes_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3536: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT plugin_prefixes_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3538: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.plugins
-    ADD CONSTRAINT plugins_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3544: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT plugins_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3546: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.preferences
-    ADD CONSTRAINT preferences_name_key UNIQUE (name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3552: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT preferences_name_key UNIQUE (name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3554: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.preferences
-    ADD CONSTRAINT preferences_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3560: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT preferences_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3562: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.remote_id_translation
-    ADD CONSTRAINT remote_id_translation_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3568: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT remote_id_translation_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3570: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.schema_migrations
-    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3576: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3578: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.section_locations
-    ADD CONSTRAINT section_locations_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3584: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT section_locations_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3586: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.sqlite_column_types
-    ADD CONSTRAINT sqlite_column_types_pkey PRIMARY KEY (table_name, column_name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3592: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT sqlite_column_types_pkey PRIMARY KEY (table_name, column_name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3594: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_bandwidth
-    ADD CONSTRAINT statistics_bandwidth_account_id_device_id_timespan_at_lan_key UNIQUE (account_id, device_id, timespan, at, lan)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3600: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT statistics_bandwidth_account_id_device_id_timespan_at_lan_key UNIQUE (account_id, device_id, timespan, at, lan)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3602: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_bandwidth
-    ADD CONSTRAINT statistics_bandwidth_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3608: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT statistics_bandwidth_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3610: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_media
-    ADD CONSTRAINT statistics_media_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3616: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT statistics_media_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3618: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.statistics_resources
-    ADD CONSTRAINT statistics_resources_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3624: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT statistics_resources_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3626: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.taggings
-    ADD CONSTRAINT taggings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3632: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT taggings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3634: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.tags
-    ADD CONSTRAINT tags_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3640: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT tags_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3642: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.versioned_metadata_items
-    ADD CONSTRAINT versioned_metadata_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3648: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT versioned_metadata_items_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3650: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$ALTER TABLE ONLY plex.view_settings
-    ADD CONSTRAINT view_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3656: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_activities_parent_id ON plex.activities USING btree (parent_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3664: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_activities_started_at ON plex.activities USING btree (started_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3671: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_activities_type ON plex.activities USING btree (type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3678: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_blobs_linked ON plex.blobs USING btree (linked_type, linked_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3685: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX idx_blobs_linked_type_id_blob_type ON plex.blobs USING btree (linked_type, linked_id, blob_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3692: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_devices_identifier ON plex.devices USING btree (identifier)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3699: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_library_section ON plex.directories USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3706: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_library_section_id ON plex.directories USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3713: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_parent_directory_id ON plex.directories USING btree (parent_directory_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3720: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_parent_id ON plex.directories USING btree (parent_directory_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3727: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_path ON plex.directories USING btree (path)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3734: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_emi_source_id ON plex.external_metadata_items USING btree (external_metadata_source_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3741: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_library_sections_uuid ON plex.library_sections USING btree (uuid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3748: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_locations_lat ON plex.locations USING btree (lat_min, lat_max)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3755: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_locations_lon ON plex.locations USING btree (lon_min, lon_max)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3762: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_item_settings_account_id ON plex.media_item_settings USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3769: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_item_settings_composite ON plex.media_item_settings USING btree (media_item_id, account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3776: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_item_settings_media_item_id ON plex.media_item_settings USING btree (media_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3783: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_deleted_at ON plex.media_items USING btree (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3790: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_library_section ON plex.media_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3797: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_library_section_id ON plex.media_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3804: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_metadata_item_id ON plex.media_items USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3811: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_section_id ON plex.media_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3818: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_part_settings_account_id ON plex.media_part_settings USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3825: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_part_settings_composite ON plex.media_part_settings USING btree (media_part_id, account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3832: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_part_settings_media_part_id ON plex.media_part_settings USING btree (media_part_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3839: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_deleted_at ON plex.media_parts USING btree (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3846: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_directory_id ON plex.media_parts USING btree (directory_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3853: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_file ON plex.media_parts USING btree (file)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3860: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_hash ON plex.media_parts USING btree (hash)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3867: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_media_item_id ON plex.media_parts USING btree (media_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3874: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_streams_media_item_id ON plex.media_streams USING btree (media_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3881: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_streams_media_part_id ON plex.media_streams USING btree (media_part_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3888: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_streams_stream_type ON plex.media_streams USING btree (stream_type_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3895: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_account_guid ON plex.metadata_item_settings USING btree (account_id, guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3902: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_account_id ON plex.metadata_item_settings USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3909: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_guid ON plex.metadata_item_settings USING btree (guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3916: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_last_viewed ON plex.metadata_item_settings USING btree (last_viewed_at DESC NULLS LAST) WHERE (last_viewed_at IS NOT NULL)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3923: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_views_account_id ON plex.metadata_item_views USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3930: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_views_guid ON plex.metadata_item_views USING btree (guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3937: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_absolute_index ON plex.metadata_items USING btree (absolute_index)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3944: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_added_at ON plex.metadata_items USING btree (added_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3951: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_changed_at ON plex.metadata_items USING btree (changed_at DESC)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3958: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_guid ON plex.metadata_items USING btree (guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3965: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_hash ON plex.metadata_items USING btree (hash)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3972: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_id_section ON plex.metadata_items USING btree (id, library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3979: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_index ON plex.metadata_items USING btree (index)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3986: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_library_section ON plex.metadata_items USING btree (library_section_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3993: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_library_section_id ON plex.metadata_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4000: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_metadata_type ON plex.metadata_items USING btree (metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4007: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_originally_available_at ON plex.metadata_items USING btree (originally_available_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4014: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_parent_id ON plex.metadata_items USING btree (parent_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4021: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_parent_type ON plex.metadata_items USING btree (parent_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4028: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_section_type ON plex.metadata_items USING btree (library_section_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4035: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_section_type_added ON plex.metadata_items USING btree (library_section_id, metadata_type, added_at DESC)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4042: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_section_type_sort ON plex.metadata_items USING btree (library_section_id, metadata_type, title_sort)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4049: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title ON plex.metadata_items USING btree (title)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4056: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_lower ON plex.metadata_items USING btree (lower((title)::text))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4063: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_sort ON plex.metadata_items USING btree (title_sort)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4070: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_trgm ON plex.metadata_items USING gin (title plex.gin_trgm_ops)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4077: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_type ON plex.metadata_items USING btree (metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4084: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_relations_metadata_item_id ON plex.metadata_relations USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4091: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_relations_related ON plex.metadata_relations USING btree (related_metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4098: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_relations_related_id ON plex.metadata_relations USING btree (related_metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4105: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_mia_account_id ON plex.metadata_item_accounts USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4112: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_mia_metadata_item_id ON plex.metadata_item_accounts USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4119: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_mis_markers_setting_id ON plex.metadata_item_setting_markers USING btree (metadata_item_setting_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4126: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_play_queue_items_queue_id ON plex.play_queue_items USING btree (play_queue_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4133: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_plugins_identifier ON plex.plugins USING btree (identifier)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4140: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX idx_preferences_name ON plex.preferences USING btree (name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4147: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_section_locations_library_section_id ON plex.section_locations USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4154: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_media_at ON plex.statistics_media USING btree (at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4161: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_media_lookup ON plex.statistics_media USING btree (account_id, device_id, timespan, at, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4168: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_media_timespan ON plex.statistics_media USING btree (timespan)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4175: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_resources_at ON plex.statistics_resources USING btree (at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4182: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_item_tag ON plex.taggings USING btree (metadata_item_id, tag_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4189: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_metadata_item_id ON plex.taggings USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4196: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_tag_id ON plex.taggings USING btree (tag_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4203: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_tag_metadata ON plex.taggings USING btree (tag_id, metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4210: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_key ON plex.tags USING btree (key)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4217: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_metadata_item_id ON plex.tags USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4224: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_tag ON plex.tags USING btree (tag)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4231: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_tag_type ON plex.tags USING btree (tag_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4238: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER metadata_items_set_available_at BEFORE INSERT ON plex.metadata_items FOR EACH ROW EXECUTE FUNCTION plex.set_available_at()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4245: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER trg_clean_statistics_resources AFTER INSERT ON plex.statistics_resources FOR EACH STATEMENT EXECUTE FUNCTION plex.maybe_cleanup_statistics()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4252: %', SQLERRM; END $clusterplex_do$;
+    ADD CONSTRAINT view_settings_pkey PRIMARY KEY (id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3658: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_activities_parent_id ON plex.activities USING btree (parent_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3666: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_activities_started_at ON plex.activities USING btree (started_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3673: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_activities_type ON plex.activities USING btree (type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3680: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_blobs_linked ON plex.blobs USING btree (linked_type, linked_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3687: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX idx_blobs_linked_type_id_blob_type ON plex.blobs USING btree (linked_type, linked_id, blob_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3694: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_devices_identifier ON plex.devices USING btree (identifier)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3701: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_library_section ON plex.directories USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3708: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_library_section_id ON plex.directories USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3715: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_parent_directory_id ON plex.directories USING btree (parent_directory_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3722: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_parent_id ON plex.directories USING btree (parent_directory_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3729: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_directories_path ON plex.directories USING btree (path)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3736: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_emi_source_id ON plex.external_metadata_items USING btree (external_metadata_source_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3743: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_library_sections_uuid ON plex.library_sections USING btree (uuid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3750: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_locations_lat ON plex.locations USING btree (lat_min, lat_max)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3757: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_locations_lon ON plex.locations USING btree (lon_min, lon_max)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3764: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_item_settings_account_id ON plex.media_item_settings USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3771: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_item_settings_composite ON plex.media_item_settings USING btree (media_item_id, account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3778: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_item_settings_media_item_id ON plex.media_item_settings USING btree (media_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3785: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_deleted_at ON plex.media_items USING btree (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3792: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_library_section ON plex.media_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3799: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_library_section_id ON plex.media_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3806: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_metadata_item_id ON plex.media_items USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3813: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_items_section_id ON plex.media_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3820: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_part_settings_account_id ON plex.media_part_settings USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3827: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_part_settings_composite ON plex.media_part_settings USING btree (media_part_id, account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3834: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_part_settings_media_part_id ON plex.media_part_settings USING btree (media_part_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3841: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_deleted_at ON plex.media_parts USING btree (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3848: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_directory_id ON plex.media_parts USING btree (directory_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3855: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_file ON plex.media_parts USING btree (file)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3862: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_hash ON plex.media_parts USING btree (hash)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3869: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_parts_media_item_id ON plex.media_parts USING btree (media_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3876: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_streams_media_item_id ON plex.media_streams USING btree (media_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3883: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_streams_media_part_id ON plex.media_streams USING btree (media_part_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3890: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_media_streams_stream_type ON plex.media_streams USING btree (stream_type_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3897: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_account_guid ON plex.metadata_item_settings USING btree (account_id, guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3904: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_account_id ON plex.metadata_item_settings USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3911: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_guid ON plex.metadata_item_settings USING btree (guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3918: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_settings_last_viewed ON plex.metadata_item_settings USING btree (last_viewed_at DESC NULLS LAST) WHERE (last_viewed_at IS NOT NULL)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3925: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_views_account_id ON plex.metadata_item_views USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3932: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_item_views_guid ON plex.metadata_item_views USING btree (guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3939: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_absolute_index ON plex.metadata_items USING btree (absolute_index)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3946: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_added_at ON plex.metadata_items USING btree (added_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3953: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_changed_at ON plex.metadata_items USING btree (changed_at DESC)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3960: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_guid ON plex.metadata_items USING btree (guid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3967: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_hash ON plex.metadata_items USING btree (hash)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3974: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_id_section ON plex.metadata_items USING btree (id, library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3981: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_index ON plex.metadata_items USING btree (index)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3988: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_library_section ON plex.metadata_items USING btree (library_section_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 3995: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_library_section_id ON plex.metadata_items USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4002: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_metadata_type ON plex.metadata_items USING btree (metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4009: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_originally_available_at ON plex.metadata_items USING btree (originally_available_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4016: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_parent_id ON plex.metadata_items USING btree (parent_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4023: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_parent_type ON plex.metadata_items USING btree (parent_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4030: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_section_type ON plex.metadata_items USING btree (library_section_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4037: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_section_type_added ON plex.metadata_items USING btree (library_section_id, metadata_type, added_at DESC)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4044: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_section_type_sort ON plex.metadata_items USING btree (library_section_id, metadata_type, title_sort)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4051: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title ON plex.metadata_items USING btree (title)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4058: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_lower ON plex.metadata_items USING btree (lower((title)::text))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4065: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_sort ON plex.metadata_items USING btree (title_sort)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4072: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_trgm ON plex.metadata_items USING gin (title plex.gin_trgm_ops)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4079: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_type ON plex.metadata_items USING btree (metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4086: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_relations_metadata_item_id ON plex.metadata_relations USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4093: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_relations_related ON plex.metadata_relations USING btree (related_metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4100: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_relations_related_id ON plex.metadata_relations USING btree (related_metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4107: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_mia_account_id ON plex.metadata_item_accounts USING btree (account_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4114: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_mia_metadata_item_id ON plex.metadata_item_accounts USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4121: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_mis_markers_setting_id ON plex.metadata_item_setting_markers USING btree (metadata_item_setting_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4128: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_play_queue_items_queue_id ON plex.play_queue_items USING btree (play_queue_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4135: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_plugins_identifier ON plex.plugins USING btree (identifier)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4142: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX idx_preferences_name ON plex.preferences USING btree (name)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4149: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_section_locations_library_section_id ON plex.section_locations USING btree (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4156: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_media_at ON plex.statistics_media USING btree (at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4163: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_media_lookup ON plex.statistics_media USING btree (account_id, device_id, timespan, at, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4170: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_media_timespan ON plex.statistics_media USING btree (timespan)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4177: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_statistics_resources_at ON plex.statistics_resources USING btree (at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4184: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_item_tag ON plex.taggings USING btree (metadata_item_id, tag_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4191: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_metadata_item_id ON plex.taggings USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4198: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_tag_id ON plex.taggings USING btree (tag_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4205: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_taggings_tag_metadata ON plex.taggings USING btree (tag_id, metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4212: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_key ON plex.tags USING btree (key)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4219: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_metadata_item_id ON plex.tags USING btree (metadata_item_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4226: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_tag ON plex.tags USING btree (tag)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4233: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_tag_type ON plex.tags USING btree (tag_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4240: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER metadata_items_set_available_at BEFORE INSERT ON plex.metadata_items FOR EACH ROW EXECUTE FUNCTION plex.set_available_at()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4247: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER trg_clean_statistics_resources AFTER INSERT ON plex.statistics_resources FOR EACH STATEMENT EXECUTE FUNCTION plex.maybe_cleanup_statistics()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4254: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_fts
-    ON plex.metadata_items USING gin (to_tsvector('simple', plex.fold(title)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4263: %', SQLERRM; END $clusterplex_do$;
+    ON plex.metadata_items USING gin (to_tsvector('simple', plex.fold(title)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4265: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_title_sort_fts
-    ON plex.metadata_items USING gin (to_tsvector('simple', plex.fold(title_sort)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4265: %', SQLERRM; END $clusterplex_do$;
+    ON plex.metadata_items USING gin (to_tsvector('simple', plex.fold(title_sort)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4267: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_metadata_items_original_title_fts
-    ON plex.metadata_items USING gin (to_tsvector('simple', plex.fold(original_title)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4267: %', SQLERRM; END $clusterplex_do$;
+    ON plex.metadata_items USING gin (to_tsvector('simple', plex.fold(original_title)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4269: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX idx_tags_tag_fts
-    ON plex.tags USING gin (to_tsvector('simple', plex.fold(tag)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4269: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_channel_id_and_begins_at ON plex.media_items (channel_id, begins_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4282: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_begins_at ON plex.media_items (begins_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4283: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_ends_at ON plex.media_items (ends_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4284: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_channel_id ON plex.media_items (channel_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4285: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_media_analysis_version ON plex.media_items (media_analysis_version)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4286: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_items_on_deleted_at ON plex.metadata_items (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4287: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_items_on_created_at ON plex.metadata_items (created_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4288: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_items_on_resources_changed_at ON plex.metadata_items (resources_changed_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4289: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_item_views_on_viewed_at ON plex.metadata_item_views (viewed_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4290: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_item_views_on_library_section_id ON plex.metadata_item_views (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4291: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_tags_on_tag_type_and_tag ON plex.tags (tag_type, tag)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4292: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_directories_on_deleted_at ON plex.directories (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4293: %', SQLERRM; END $clusterplex_do$;
+    ON plex.tags USING gin (to_tsvector('simple', plex.fold(tag)))$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4271: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_channel_id_and_begins_at ON plex.media_items (channel_id, begins_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4284: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_begins_at ON plex.media_items (begins_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4285: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_ends_at ON plex.media_items (ends_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4286: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_channel_id ON plex.media_items (channel_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4287: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_media_items_on_media_analysis_version ON plex.media_items (media_analysis_version)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4288: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_items_on_deleted_at ON plex.metadata_items (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4289: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_items_on_created_at ON plex.metadata_items (created_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4290: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_items_on_resources_changed_at ON plex.metadata_items (resources_changed_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4291: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_item_views_on_viewed_at ON plex.metadata_item_views (viewed_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4292: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_metadata_item_views_on_library_section_id ON plex.metadata_item_views (library_section_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4293: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_tags_on_tag_type_and_tag ON plex.tags (tag_type, tag)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4294: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE INDEX index_directories_on_deleted_at ON plex.directories (deleted_at)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4295: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$DO $$
 DECLARE
     ns text;
@@ -1898,30 +1898,30 @@ BEGIN
     SELECT n.nspname INTO ns FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
      WHERE e.extname = 'pg_trgm';
     EXECUTE format('CREATE INDEX IF NOT EXISTS idx_media_items_extra_data_trgm ON plex.media_items USING gin (extra_data %I.gin_trgm_ops)', ns);
-END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4302: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_play_queues_on_client_identifier_account_id_metadata_type ON plex.play_queues (client_identifier, account_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4320: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX media_grabs_on_uuid ON plex.media_grabs (uuid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4321: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX media_provider_resources_on_uuid ON plex.media_provider_resources (uuid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4322: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_external_metadata_sources_on_uri ON plex.external_metadata_sources (uri)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4323: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_blobs_on_linked_type_linked_guid_and_blob_type ON plex.blobs (linked_type, linked_guid, blob_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4336: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_metadata_agent_providers_on_identifier ON plex.metadata_agent_providers (identifier)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4337: %', SQLERRM; END $clusterplex_do$;
-DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_metadata_agent_provider_group_items_on_group_and_provider ON plex.metadata_agent_provider_group_items (metadata_agent_provider_group_id, metadata_agent_provider_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4338: %', SQLERRM; END $clusterplex_do$;
+END $$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4304: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_play_queues_on_client_identifier_account_id_metadata_type ON plex.play_queues (client_identifier, account_id, metadata_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4322: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX media_grabs_on_uuid ON plex.media_grabs (uuid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4323: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX media_provider_resources_on_uuid ON plex.media_provider_resources (uuid)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4324: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_external_metadata_sources_on_uri ON plex.external_metadata_sources (uri)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4325: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_blobs_on_linked_type_linked_guid_and_blob_type ON plex.blobs (linked_type, linked_guid, blob_type)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4338: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_metadata_agent_providers_on_identifier ON plex.metadata_agent_providers (identifier)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4339: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE UNIQUE INDEX index_metadata_agent_provider_group_items_on_group_and_provider ON plex.metadata_agent_provider_group_items (metadata_agent_provider_group_id, metadata_agent_provider_id)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4340: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER spellfix_vocab_metadata_items_insert
     AFTER INSERT ON plex.metadata_items
     FOR EACH ROW WHEN (NEW.title IS NOT NULL)
-    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4345: %', SQLERRM; END $clusterplex_do$;
+    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4347: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER spellfix_vocab_metadata_items_update
     AFTER UPDATE OF title ON plex.metadata_items
     FOR EACH ROW WHEN (NEW.title IS DISTINCT FROM OLD.title)
-    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4349: %', SQLERRM; END $clusterplex_do$;
+    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4351: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER spellfix_vocab_tags_insert
     AFTER INSERT ON plex.tags
     FOR EACH ROW WHEN (NEW.tag IS NOT NULL)
-    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4353: %', SQLERRM; END $clusterplex_do$;
+    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4355: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$CREATE TRIGGER spellfix_vocab_tags_update
     AFTER UPDATE OF tag ON plex.tags
     FOR EACH ROW WHEN (NEW.tag IS DISTINCT FROM OLD.tag)
-    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4357: %', SQLERRM; END $clusterplex_do$;
+    EXECUTE FUNCTION plex.spellfix_vocab_add()$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4359: %', SQLERRM; END $clusterplex_do$;
 DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$INSERT INTO plex.schema_migrations (version, rollback_sql, optimize_on_rollback, min_version) VALUES
   ('pg_adapter_1.0.0', NULL, NULL, NULL),
   ('20090909023322', NULL, NULL, NULL),
@@ -2367,7 +2367,7 @@ DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$INSERT INTO plex.schema_migra
   ('202504301225.041', 'CREATE TABLE IF NOT EXISTS ''library_timeline_entries'' (''id'' INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, ''library_section_id'' integer, ''metadata_item_id'' integer, ''state'' integer, ''updated_at'' dt_integer(8))', '0', ''),
   ('202505261219', 'select 1', '1', ''),
   ('202507011200', NULL, NULL, NULL),
-  ('202507311200', NULL, NULL, NULL)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4367: %', SQLERRM; END $clusterplex_do$;
+  ('202507311200', NULL, NULL, NULL)$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'plex_schema.sql line 4369: %', SQLERRM; END $clusterplex_do$;
 RESET ROLE;
 DO $clusterplex$ DECLARE found text := pg_catalog.current_setting('clusterplex.found_search_path'); BEGIN
   RESET ALL;

@@ -202,6 +202,39 @@ BEGIN
     END IF;
 END
 $levenshtein$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'pg_compat_functions.sql line 163: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$DO $icu_root_numeric$
+DECLARE
+    locale text;
+BEGIN
+    -- The locale's column is colliculocale from PostgreSQL 15, colllocale
+    -- from 17, and collcollate before both.
+    SELECT coalesce(to_jsonb(c) ->> 'colllocale', to_jsonb(c) ->> 'colliculocale', to_jsonb(c) ->> 'collcollate')
+      INTO locale
+      FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace
+     WHERE n.nspname = 'plex' AND c.collname = 'icu_root' AND c.collprovider = 'i';
+    IF locale = 'und' THEN
+        PERFORM set_config('lock_timeout', '10s', true);
+        DROP COLLATION IF EXISTS plex.icu_root_und;
+        ALTER COLLATION plex.icu_root RENAME TO icu_root_und;
+        CREATE COLLATION plex.icu_root (provider = icu, locale = 'und-u-kn');
+    END IF;
+END
+$icu_root_numeric$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'pg_compat_functions.sql line 253: %', SQLERRM; END $clusterplex_do$;
+DO $clusterplex_do$ BEGIN EXECUTE $clusterplex_sql$DO $auto_select_default$
+DECLARE
+    col name;
+BEGIN
+    FOR col IN
+        SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'plex' AND table_name = 'accounts'
+           AND column_name IN ('auto_select_subtitle', 'auto_select_audio')
+           AND column_default = '1'
+    LOOP
+        PERFORM set_config('lock_timeout', '10s', true);
+        EXECUTE format('ALTER TABLE plex.accounts ALTER COLUMN %I SET DEFAULT 0', col);
+    END LOOP;
+END
+$auto_select_default$$clusterplex_sql$; EXCEPTION WHEN OTHERS THEN RAISE WARNING 'pg_compat_functions.sql line 276: %', SQLERRM; END $clusterplex_do$;
 RESET ROLE;
 DO $clusterplex$ DECLARE found text := pg_catalog.current_setting('clusterplex.found_search_path'); BEGIN
   RESET ALL;
