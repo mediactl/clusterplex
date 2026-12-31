@@ -44,7 +44,7 @@ ARG TARGETARCH
 # the maintainer has not answered a pull request since April 2026. Fixes go to
 # the fork and come back here as a tag; see hack/plex-postgresql/README.md.
 ARG PLEX_PG_REPO=https://github.com/mediactl/plex-postgresql
-ARG PLEX_PG_REF=v1.3.17-clusterplex.65
+ARG PLEX_PG_REF=v1.3.17-clusterplex.66
 RUN apk add --no-cache curl ca-certificates
 WORKDIR /dl
 RUN case "${TARGETARCH}" in \
@@ -112,7 +112,23 @@ ARG TARGETARCH
 # provider as BEGIN, INSERT, last_insert_rowid, and the shim answered the
 # row id from the handle's connection while the INSERT had run on the
 # transaction's; v1.3.17-clusterplex.40 answers from the transaction's.
-ARG VERSION=1.43.5.11079-b3b13e506
+#
+# 1.43.5.11079 -> 1.43.6.11212 leaves one outstanding, 202611021200, which
+# changes no schema either (a fresh stock database of each release has the
+# same sqlite_master, byte for byte): it sets media_analysis_version to 0 on
+# every analysed item that has an AAC stream with no ma:profile, and Plex
+# analyses those again in the background. The shim took it as it was
+# (plex-postgresql's scripts/e2e, a fresh server and the upgrade from .65 on
+# 11079, 2026-12-31). On talos that day the predicate matched 792 of 26,519
+# analysed items, 403 of them seeded by pkg/plexseed (390 Anime, 13 Movies):
+# once Plex has analysed one of those itself its streams are Plex's, the
+# seeder leaves it alone (seedMedia), and the language the seeder gave an
+# untagged audio track is gone until the seeder is taught otherwise --
+# owner, 2026-12-31: "Plex 1.43.6 + new shim". The release also writes
+# Preferences.json beside Preferences.xml (the XML is still what a start
+# reads), turns the legacy agents off (no talos library uses one) and
+# fetches its codecs again under a new build id.
+ARG VERSION=1.43.6.11212-fa660d0cd
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends wget ca-certificates tzdata \
