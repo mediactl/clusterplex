@@ -109,7 +109,8 @@ func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
 
 // What the settings have a search do: titles are added in add alone, and
 // not by a deployment kept away from Plex's own services; every account
-// plex.tv lists gains them under everyone alone.
+// plex.tv lists gains them under everyone alone. The Live TV guide's rows
+// go with add.
 func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -119,8 +120,8 @@ func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
 	}{
 		{"off", DiscoverSearchConfig{Mode: discoverSearchOff, Accounts: discoverSearchManaged}, false, plexsearch.Rule{}},
 		{"observe", DiscoverSearchConfig{Mode: discoverSearchObserve, Accounts: discoverSearchManaged}, false, plexsearch.Rule{}},
-		{"add", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged}, false, plexsearch.Rule{Add: true}},
-		{"add for everyone", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Add: true, Everyone: true}},
+		{"add", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged}, false, plexsearch.Rule{Add: true, Guide: true}},
+		{"add for everyone", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Add: true, Everyone: true, Guide: true}},
 		{"add, kept away from Plex's services", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, true, plexsearch.Rule{Everyone: true}},
 		{"observe for everyone", DiscoverSearchConfig{Mode: discoverSearchObserve, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Everyone: true}},
 	} {

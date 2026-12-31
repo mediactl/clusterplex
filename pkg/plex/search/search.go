@@ -165,6 +165,14 @@ const (
 	// ResultNotJSON: the search asks for XML, which the cloud does not
 	// write its titles in.
 	ResultNotJSON = "not_json"
+	// ResultGuide: the answer carries rows of the server's Live TV guide
+	// (guide.go) and no title of the cloud's: the search was not one that
+	// gains those.
+	ResultGuide = "guide"
+	// ResultGuideNone: the guide was asked and no row of it was added: it
+	// has none for the words, the caller has no guide, or it did not
+	// answer in time. The answer is Plex's as it wrote it.
+	ResultGuideNone = "guide_none"
 	// ResultPlexFailed: Plex did not answer the search asked on the
 	// caller's behalf; the caller's own request went on to it.
 	ResultPlexFailed = "plex_failed"
@@ -239,6 +247,11 @@ type Rule struct {
 	// known either. (With no directory of accounts at all, Config.Who nil,
 	// Everyone is every search.)
 	Everyone bool
+	// Guide has a search of the library that asks for Live TV, by an app
+	// that asks the guide nowhere else, gain the rows of the server's Live
+	// TV guide (guide.go), whoever asks: Plex answers the guide as the
+	// caller. It needs neither Add nor the cloud.
+	Guide bool
 }
 
 // Search is the proxy's part in a search of the library.
@@ -316,9 +329,10 @@ func New(c Config) (*Search, error) {
 
 // Divert is the proxy's Divert for a search. It claims a search of the
 // library that it asked Plex on the caller's behalf, and answers with what
-// Plex said and the cloud's titles the library lacks; any other request,
-// and any search it has a doubt about before asking Plex, goes on to Plex
-// as it came.
+// Plex said, the cloud's titles the library lacks and, for an app that
+// asks the guide nowhere else, the rows of the server's Live TV guide
+// (guide.go); any other request, and any search it has a doubt about
+// before asking Plex, goes on to Plex as it came.
 func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response, bool) {
 	if req.Method != http.MethodGet || (req.URL.Path != libraryPath && req.URL.Path != hubsPath) {
 		return nil, false
@@ -336,14 +350,15 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	if s.cfg.Rule != nil {
 		rule = s.cfg.Rule()
 	}
-	if !rule.Add || req.URL.Path == hubsPath {
+	if (!rule.Add && !rule.Guide) || req.URL.Path == hubsPath {
 		s.done(ctx, who, ResultObserved, 0)
 		return nil, false
 	}
 	words := strings.TrimSpace(q.Get("query"))
 	types := titleTypes(q.Get("searchTypes"))
+	guide := rule.Guide && asksGuide(who.platform, q.Get("searchTypes"))
 	switch {
-	case words == "" || types == "":
+	case words == "" || (types == "" && !guide):
 		s.done(ctx, who, ResultNotTitles, 0)
 		return nil, false
 	case param(req, q, "X-Plex-Container-Start") != "" || param(req, q, "X-Plex-Container-Size") != "":
@@ -352,30 +367,50 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	case !strings.Contains(req.Header.Get("Accept"), "json"):
 		s.done(ctx, who, ResultNotJSON, 0)
 		return nil, false
-	case q.Get(externalMedia) != "1":
-		s.done(ctx, who, ResultLibraryOnly, 0)
-		return nil, false
 	}
-	account, left := s.leftOut(param(req, q, "X-Plex-Token"), rule)
-	if left != "" {
+	// left is why the search gains no title of the cloud's; a search that
+	// gains neither those nor the guide's rows goes on to Plex.
+	var (
+		account plexaccounts.Account
+		left    string
+	)
+	switch {
+	case !rule.Add:
+		left = ResultObserved
+	case types == "":
+		left = ResultNotTitles
+	case q.Get(externalMedia) != "1":
+		left = ResultLibraryOnly
+	default:
+		account, left = s.leftOut(param(req, q, "X-Plex-Token"), rule)
+	}
+	if left != "" && !guide {
 		s.done(ctx, who, left, 0)
 		return nil, false
 	}
 
 	// The cloud is asked while Plex is: for its titles, and then for the
 	// rating of each when the account's share has a say in that. Both
-	// within the one wait a search has for the cloud.
-	found := make(chan []title, 1)
-	go func() {
-		ctx, cancel := context.WithTimeout(ctx, cloudTimeout)
-		defer cancel()
-		titles, err := s.cloud(ctx, words, types, param(req, q, "X-Plex-Language"))
-		if err != nil {
-			s.cfg.Logger.DebugContext(ctx, "the cloud catalogue did not answer a search", "err", err)
-		}
-		s.rate(ctx, account, titles)
-		found <- titles
-	}()
+	// within the one wait a search has for the cloud. So is the guide.
+	var found chan []title
+	if left == "" {
+		found = make(chan []title, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(ctx, cloudTimeout)
+			defer cancel()
+			titles, err := s.cloud(ctx, words, types, param(req, q, "X-Plex-Language"))
+			if err != nil {
+				s.cfg.Logger.DebugContext(ctx, "the cloud catalogue did not answer a search", "err", err)
+			}
+			s.rate(ctx, account, titles)
+			found <- titles
+		}()
+	}
+	var listed chan []json.RawMessage
+	if guide {
+		listed = make(chan []json.RawMessage, 1)
+		go func() { listed <- s.guideRows(ctx, req, q) }()
+	}
 	body, header, ok := s.plex(ctx, req, req.URL.RequestURI())
 	if !ok {
 		s.done(ctx, who, ResultPlexFailed, 0)
@@ -385,12 +420,31 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		s.done(ctx, who, ResultNotJSON, 0)
 		return answer(req, header, body), true
 	}
-	titles := <-found
-	if titles == nil {
-		s.done(ctx, who, ResultCloudFailed, 0)
-		return answer(req, header, body), true
+	out, added, result := body, 0, left
+	if left == "" {
+		if titles := <-found; titles == nil {
+			result = ResultCloudFailed
+		} else {
+			out, added, result = s.add(ctx, req, q, body, account, titles)
+		}
 	}
-	out, added, result := s.add(ctx, req, q, body, account, titles)
+	if guide {
+		// The guide's rows go after the answer's own and the cloud's. What
+		// became of the search is what became of the cloud's titles when
+		// it is one that gains those.
+		rows := <-listed
+		with, ok := appended(out, rows)
+		switch {
+		case ok && len(rows) > 0:
+			out = with
+			s.cfg.Metrics.guide(len(rows))
+			if left != "" {
+				result = ResultGuide
+			}
+		case left != "":
+			result = ResultGuideNone
+		}
+	}
 	s.done(ctx, who, result, added)
 	return answer(req, header, out), true
 }
@@ -809,17 +863,7 @@ func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body 
 	if added == 0 {
 		return body, 0, ResultNone
 	}
-	var err error
-	if mc["SearchResult"], err = marshal(results); err != nil {
-		return body, 0, ResultNotJSON
-	}
-	if mc["size"], err = marshal(len(results)); err != nil {
-		return body, 0, ResultNotJSON
-	}
-	if doc["MediaContainer"], err = marshal(mc); err != nil {
-		return body, 0, ResultNotJSON
-	}
-	out, err := marshal(doc)
+	out, err := rewritten(doc, mc, results)
 	if err != nil {
 		return body, 0, ResultNotJSON
 	}

@@ -1308,10 +1308,38 @@ or have not been read), `not_titles` (no words, or neither movies nor
 shows asked for), `paged`, `not_json` (asked in XML, which the cloud does
 not write its titles in), `library_only` (the search asks for no media
 that is not the library's), `plex_failed` (the request went on to Plex
-untouched), `cloud_failed`, `check_failed`.
+untouched), `cloud_failed`, `check_failed`, and `guide` and `guide_none`
+(below).
 `clusterplex_search_titles_added_total` counts the titles added. Only
 searches the proxy reads are seen: plain HTTP, and TLS the proxy ends with
 Plex's own certificate.
+
+With `add`, a search of the library by Plex for iOS also gains the rows
+of the server's Live TV guide. Plex answers a search of its guide on the
+guide's own path (the provider's `universalsearch` feature,
+`/tv.plex.providers.epg.xmltv:<id>/library/search`) and nothing of it on
+`/library/search`, even for a search that names `livetv` among its types
+(asked of Plex on 2026-12-30 as the owner and as a managed member: no row
+on the library's path, 3, 3 and 31 on the guide's). Plex Web asks both
+paths; Plex for iOS (2026.24.1) asks the library alone, with `livetv`
+among its types, and in six weeks of its own log never the guide's, so no
+search in that app found anything of the server's Live TV, the owner's
+included. For a search that names `livetv`, asked in JSON and not paged
+by an app whose `X-Plex-Platform` is `iOS` (the one app seen to ask so; a
+list in `pkg/plex/search/guide.go`), the proxy asks Plex which guides the
+caller has (`/media/providers`) and each guide the same words
+(`searchTypes=livetv`), both as the caller, while Plex answers the search
+itself, and adds the guide's rows after the answer's own (and after the
+cloud's titles, for a search that gains those), each as Plex wrote it.
+Whoever asks gains them, the owner too: Plex answers the guide as the
+caller, so a caller is shown of it what Plex shows them. The guides have
+4 s together (one answers in one to two and a half seconds, about as long
+as the library does); none, a refusal or an answer that does not read
+leaves the answer as Plex wrote it. `result` is then `guide` (rows were
+added and the search is not one that gains the cloud's titles) or
+`guide_none`; `clusterplex_search_guide_rows_added_total` counts the rows.
+It has no setting of its own: `observe` or `off` ends it with the cloud's
+titles, with no restart.
 
 Whether searches are looked at at all (`off` or not) is read at the
 manager's start, since with something to look at the proxy ends TLS. Past

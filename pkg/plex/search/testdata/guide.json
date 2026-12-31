@@ -1,0 +1,95 @@
+{
+ "MediaContainer": {
+  "size": 2,
+  "SearchResult": [
+   {
+    "score": 0.83,
+    "Metadata": {
+     "librarySectionTitle": "Live TV (a guide)",
+     "ratingKey": "a-programme",
+     "key": "/tv.plex.providers.epg.xmltv:7/metadata/a-programme/children",
+     "skipChildren": true,
+     "guid": "plex://show/5d9c00000000000000000001",
+     "type": "show",
+     "title": "A programme of the guide",
+     "librarySectionID": 3,
+     "librarySectionKey": "/tv.plex.providers.epg.xmltv:7/sections/2",
+     "contentRating": "TV-PG",
+     "summary": "Its summary & more.",
+     "index": 1,
+     "thumb": "https://images.example/a-picture.jpg?w=300&h=450",
+     "art": "https://images.example/a-picture.jpg?w=300&h=450",
+     "leafCount": 10,
+     "viewedLeafCount": 0,
+     "childCount": 1,
+     "addedAt": 1798600000,
+     "Image": [
+      {
+       "alt": "A programme of the guide",
+       "type": "coverPoster",
+       "url": "https://images.example/a-picture.jpg?w=300&h=450"
+      }
+     ],
+     "Genre": [
+      {
+       "tag": "A genre"
+      }
+     ]
+    }
+   },
+   {
+    "score": 0.21,
+    "Metadata": {
+     "librarySectionTitle": "Live TV (a guide)",
+     "ratingKey": "a-programme",
+     "key": "/tv.plex.providers.epg.xmltv:7/metadata/a-programme",
+     "skipParent": true,
+     "grandparentRatingKey": "a-show",
+     "guid": "plex://episode/5d9c00000000000000000002",
+     "parentGuid": "plex://x/5d9c00000000000000000002",
+     "grandparentGuid": "plex://show/5d9c00000000000000000002",
+     "type": "episode",
+     "title": "A programme of the guide",
+     "grandparentKey": "/tv.plex.providers.epg.xmltv:7/metadata/a-programme",
+     "grandparentTitle": "A show of the guide",
+     "parentTitle": "Season 1",
+     "contentRating": "TV-PG",
+     "summary": "Its summary & more.",
+     "index": 1,
+     "parentIndex": 1,
+     "thumb": "https://images.example/a-picture.jpg?w=300&h=450",
+     "art": "https://images.example/a-picture.jpg?w=300&h=450",
+     "grandparentThumb": "https://images.example/a-picture.jpg?w=300&h=450",
+     "grandparentArt": "https://images.example/a-picture.jpg?w=300&h=450",
+     "duration": 1800000,
+     "addedAt": 1798600000,
+     "Media": [
+      {
+       "id": 1,
+       "duration": 1800000,
+       "audioChannels": 2,
+       "videoResolution": "480",
+       "channelCallSign": "CHAN",
+       "channelIdentifier": "chan.example",
+       "channelThumb": "https://images.example/a-picture.jpg?w=300&h=450",
+       "channelTitle": "007 CHAN",
+       "channelVcn": "007",
+       "protocol": "livetv",
+       "beginsAt": 1798680000,
+       "endsAt": 1798681800,
+       "channelID": 1,
+       "hasVoiceActivity": false
+      }
+     ],
+     "Image": [
+      {
+       "alt": "A programme of the guide",
+       "type": "coverPoster",
+       "url": "https://images.example/a-picture.jpg?w=300&h=450"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

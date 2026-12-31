@@ -1,0 +1,136 @@
+{
+ "MediaContainer": {
+  "size": 2,
+  "MediaProvider": [
+   {
+    "identifier": "com.plexapp.plugins.library",
+    "title": "Library",
+    "types": "video,audio,photo",
+    "protocols": "stream",
+    "Feature": [
+     {
+      "type": "content",
+      "key": "/library/sections"
+     },
+     {
+      "type": "search",
+      "key": "/hubs/search"
+     },
+     {
+      "type": "match",
+      "key": "/library/matches"
+     },
+     {
+      "type": "metadata",
+      "key": "/library/metadata"
+     },
+     {
+      "type": "rate",
+      "key": "/:/rate"
+     },
+     {
+      "type": "imagetranscoder",
+      "key": "/photo/:/transcode"
+     },
+     {
+      "type": "promoted",
+      "key": "/hubs/promoted"
+     },
+     {
+      "type": "continuewatching",
+      "key": "/hubs/continueWatching"
+     },
+     {
+      "type": "popularinlibraries",
+      "key": "/hubs/popularInLibraries"
+     },
+     {
+      "type": "actions",
+      "key": "/actions"
+     },
+     {
+      "type": "playlist",
+      "key": "/playlists"
+     },
+     {
+      "type": "playqueue",
+      "key": "/playQueues"
+     },
+     {
+      "type": "collection",
+      "key": "/library/collections"
+     },
+     {
+      "type": "timeline",
+      "key": "/:/timeline"
+     },
+     {
+      "type": "queryParser"
+     },
+     {
+      "type": "subscribe"
+     },
+     {
+      "type": "universalsearch",
+      "key": "/library/search"
+     }
+    ]
+   },
+   {
+    "identifier": "tv.plex.providers.epg.xmltv:7",
+    "title": "Live TV (a guide)",
+    "types": "video",
+    "protocols": "livetv",
+    "Feature": [
+     {
+      "type": "content",
+      "key": "/tv.plex.providers.epg.xmltv:7/sections"
+     },
+     {
+      "type": "search",
+      "key": "/tv.plex.providers.epg.xmltv:7/hubs/search"
+     },
+     {
+      "type": "match",
+      "key": "/tv.plex.providers.epg.xmltv:7/matches"
+     },
+     {
+      "type": "metadata",
+      "key": "/tv.plex.providers.epg.xmltv:7/metadata"
+     },
+     {
+      "type": "imagetranscoder",
+      "key": "/photo/:/transcode"
+     },
+     {
+      "type": "promoted",
+      "key": "/tv.plex.providers.epg.xmltv:7/hubs/discover?promoted=1&includeTypeFirst=1"
+     },
+     {
+      "type": "popularinlibraries",
+      "key": "/hubs/popularInLibraries"
+     },
+     {
+      "type": "grid",
+      "key": "/tv.plex.providers.epg.xmltv:7/grid"
+     },
+     {
+      "type": "collection",
+      "key": "/tv.plex.providers.epg.xmltv:7/collections"
+     },
+     {
+      "type": "timeline",
+      "key": "/:/timeline"
+     },
+     {
+      "type": "subscribe"
+     },
+     {
+      "type": "universalsearch",
+      "key": "/tv.plex.providers.epg.xmltv:7/library/search"
+     }
+    ]
+   }
+  ]
+ }
+}

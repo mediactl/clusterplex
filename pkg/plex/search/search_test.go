@@ -91,6 +91,15 @@ type plexStub struct {
 	pad      string
 	searches []*http.Request
 	alls     []*http.Request
+	// providers is what /media/providers answers (none: 404), and guide
+	// what a Live TV guide's search answers, by its path; providersStatus
+	// and guideStatus, when set, are answered in place of 200, and guideXML
+	// has a guide answer in XML. lists and guided are what was asked.
+	providers                    []byte
+	guide                        map[string][]byte
+	providersStatus, guideStatus int
+	guideXML                     bool
+	lists, guided                []*http.Request
 }
 
 func row(guid string, n int, pad string) map[string]any {
@@ -156,8 +165,34 @@ func (p *plexStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		write(w, map[string]any{"MediaContainer": mc})
+	case "/media/providers":
+		p.lists = append(p.lists, r)
+		switch {
+		case p.providersStatus != 0:
+			w.WriteHeader(p.providersStatus)
+		case p.providers == nil:
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(p.providers)
+		}
 	default:
-		w.WriteHeader(http.StatusNotFound)
+		body, ok := p.guide[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		p.guided = append(p.guided, r)
+		switch {
+		case p.guideStatus != 0:
+			w.WriteHeader(p.guideStatus)
+		case p.guideXML:
+			w.Header().Set("Content-Type", "text/xml;charset=utf-8")
+			_, _ = io.WriteString(w, `<MediaContainer size="0"></MediaContainer>`)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(body)
+		}
 	}
 }
 
@@ -265,12 +300,13 @@ func who(token string) (plexaccounts.Account, bool) {
 }
 
 // newRig is a Search between a Plex and a cloud, built as the manager
-// builds one: mode add unless observe, for the managed accounts alone.
+// builds one: mode add unless observe, for the managed accounts alone, and
+// with add the Live TV guide's rows.
 func newRig(t *testing.T, observe bool) *rig {
 	t.Helper()
 	fixture, err := os.ReadFile("testdata/cloud.json")
 	require.NoError(t, err)
-	r := &rig{plex: &plexStub{}, cloud: &cloudStub{body: fixture}, reg: prometheus.NewRegistry(), rule: plexsearch.Rule{Add: !observe}}
+	r := &rig{plex: &plexStub{}, cloud: &cloudStub{body: fixture}, reg: prometheus.NewRegistry(), rule: plexsearch.Rule{Add: !observe, Guide: !observe}}
 	plex := httptest.NewServer(r.plex)
 	t.Cleanup(plex.Close)
 	cloud := httptest.NewServer(r.cloud)

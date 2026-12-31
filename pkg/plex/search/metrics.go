@@ -11,6 +11,7 @@ type Metrics struct {
 	requests *prometheus.CounterVec
 	added    prometheus.Counter
 	withheld *prometheus.CounterVec
+	guided   prometheus.Counter
 }
 
 // NewMetrics builds the counters and registers them with reg (nil registers
@@ -29,9 +30,13 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "clusterplex_search_titles_withheld_total",
 			Help: "Titles of Plex's cloud catalogue the library lacks that were not added because the account's share does not show them, by reason (rating: a content rating the share does not allow; unrated: the share allows only some ratings and the title has none; unread: the title's rating was not given, the cloud keeping its page for an account or not answering; label: the share shows only what carries a label)",
 		}, []string{"reason"}),
+		guided: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "clusterplex_search_guide_rows_added_total",
+			Help: "Rows of the server's Live TV guide added to the library's search answers",
+		}),
 	}
 	if reg != nil {
-		reg.MustRegister(m.requests, m.added, m.withheld)
+		reg.MustRegister(m.requests, m.added, m.withheld, m.guided)
 	}
 	return m
 }
@@ -51,4 +56,11 @@ func (m *Metrics) withhold(reason string) {
 		return
 	}
 	m.withheld.WithLabelValues(reason).Inc()
+}
+
+func (m *Metrics) guide(rows int) {
+	if m == nil {
+		return
+	}
+	m.guided.Add(float64(rows))
 }

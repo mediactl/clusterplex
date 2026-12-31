@@ -48,7 +48,10 @@ type DiscoverSearchConfig struct {
 	// (every search still goes to Plex; the proxy counts which apps ask
 	// which search, clusterplex_search_requests_total) or "add" (a search
 	// of an account Accounts takes in is answered with Plex's answer and
-	// the cloud's titles the caller's library lacks).
+	// the cloud's titles the caller's library lacks). With add, a search
+	// of the library by Plex for iOS that names livetv also gains the rows
+	// of the server's Live TV guide, whoever asks (pkg/plex/search,
+	// guide.go): that app asks the guide nowhere else.
 	Mode string `mapstructure:"mode"`
 	// Accounts is who add adds the titles for: "managed" (the default:
 	// the managed accounts of the owner's Plex Home alone; owner,
@@ -113,6 +116,10 @@ func (c DiscoverSearchConfig) rule(blocked bool) plexsearch.Rule {
 	return plexsearch.Rule{
 		Add:      c.Mode == discoverSearchAdd && !blocked,
 		Everyone: c.Accounts == discoverSearchEveryone,
+		// The guide is the server's own and needs nothing of Plex's
+		// services, but a deployment kept away from them observes, as it
+		// says at its start.
+		Guide: c.Mode == discoverSearchAdd && !blocked,
 	}
 }
 
