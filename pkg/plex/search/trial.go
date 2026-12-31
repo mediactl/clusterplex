@@ -3,27 +3,28 @@ package search
 // A trial of the cloud's titles for an app that does not ask for media
 // outside the library.
 //
-// Plex for iOS throws its whole screen away on a title as the cloud wrote
-// it (search.go), and draws a row of the Live TV guide, which is not a
-// library item either (guide.go). What sets the two apart is in the row: a
-// guide row names a library section (librarySectionTitle, ID and Key), has
-// an Image list and a summary, and names no source; a cloud title has none
-// of the first three and names the Discover provider as its source, with a
-// slug and a playableKey. Which of those the app cannot do without is not
-// known, and the app logs nothing when it fails, so it is found out on a
-// phone: a Trial gives the accounts it names, and no one else, the cloud's
-// titles in a search that does not ask for them (includeExternalMedia),
-// each reshaped by the steps it lists. It follows the config file like the
-// rest of the rule, so a round of the trial is an edit of the file and one
-// search, with no restart.
+// It is the instrument the rows and the page of Plex for iOS were found
+// with, kept for the next app. That app throws its whole screen away on a
+// title as the cloud wrote it, draws a row of the Live TV guide, which is
+// not a library item either (guide.go), and logs nothing of why. What sets
+// the two rows apart is in the row: a guide row names a library section
+// (librarySectionTitle, ID and Key), has an Image list and a summary, and
+// names no source; a cloud title has none of the first three and names the
+// Discover provider as its source, with a slug and a playableKey. Which of
+// those an app cannot do with, or without, is found out on a phone: a Trial
+// gives the accounts it names, and no one else, the cloud's titles in a
+// search that does not ask for them (includeExternalMedia), whatever the
+// app, each reshaped by the steps it lists in place of the rule's own. It
+// follows the config file like the rest of the rule, so a round of the
+// trial is an edit of the file and one search, with no restart.
 //
-// A row without its source drew (the owner's phone, 2026-12-30: the cloud's
-// titles showed among the library's), and the app then asked the server for
-// the title's page, which Plex has none of. So an account on trial is also
-// answered the page of a cloud title (title.go), and what the app needs of
-// that page is found out the same way: Page lists the steps its metadata
-// goes through, and a step that begins with "@" sets a field of the answer's
-// container.
+// What it found (the owner's phone, 2026-12-30): a row without its source
+// draws, and nothing else needs changing; the app then asks the server for
+// the title's page, which Plex has none of; answered that page, it draws it
+// with its own Watchlist button. Both are the rule's own now, with no trial
+// (search.go, title.go). Page lists the steps a page's metadata goes
+// through for an account on trial, and a step that begins with "@" sets a
+// field of the answer's container.
 
 import (
 	"encoding/json"

@@ -90,17 +90,18 @@ func results(t *testing.T, body []byte) ([]json.RawMessage, int) {
 // Plex for iOS asks the library alone for Live TV, and Plex answers nothing
 // of its guide there: the search gains the guide's rows, after the answer's
 // own and each as Plex wrote it, whoever asks. The guide is asked as the
-// caller, for Live TV alone, the same words.
+// caller, for Live TV alone, the same words. (A managed member's gains the
+// cloud's titles besides, before the guide's rows: own_test.go.)
 func TestAnIOSSearchGainsTheGuidesRows(t *testing.T) {
 	for _, tc := range []struct {
 		name, token string
 		inQuery     bool
 	}{
-		{name: "a managed member", token: memberToken},
 		{name: "the owner", token: ownerToken},
+		{name: "one of the owner's devices", token: deviceToken},
 		{name: "a friend", token: friendToken},
 		{name: "an account plex.tv does not list", token: "a-token-nobody-knows"},
-		{name: "client parameters in the query", token: memberToken, inQuery: true},
+		{name: "client parameters in the query", token: friendToken, inQuery: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, guide := guideRig(t)
@@ -147,7 +148,7 @@ func TestAnIOSSearchGainsTheGuidesRows(t *testing.T) {
 			}
 			assert.Empty(t, r.plex.lists[0].URL.Query().Get("query"), "the list of providers is not asked the words")
 
-			assert.Zero(t, r.cloud.times(), "a search that asks for no media outside the library gains no title of the cloud's")
+			assert.Zero(t, r.cloud.times(), "an account the rule adds no title for is not one the cloud is asked for")
 			assert.Empty(t, r.plex.alls)
 			assert.EqualValues(t, 1, r.counted(t, "iOS", "library", plexsearch.ResultGuide))
 			assert.EqualValues(t, 2, guideRows(t, r))
@@ -176,8 +177,10 @@ func TestASearchThatDoesNotGainTheGuidesRows(t *testing.T) {
 		{name: "an app that names no platform", uri: askedByIOS, header: member, platform: "none", result: plexsearch.ResultLibraryOnly},
 		{name: "Plex for Android", uri: askedByIOS, header: with("Android"), platform: "Android", result: plexsearch.ResultLibraryOnly},
 		{name: "Plex Web, which asks the guide itself", uri: asMember(asked), claimed: true, platform: "Chrome", result: plexsearch.ResultAdded},
-		{name: "the iOS app asking for no Live TV", uri: "/library/search?query=dune&searchTypes=movies%2Ctv&limit=100", header: asIOS(memberToken), platform: "iOS", result: plexsearch.ResultLibraryOnly},
-		{name: "the rule without the guide", uri: askedByIOS, header: asIOS(memberToken), noGuide: true, platform: "iOS", result: plexsearch.ResultLibraryOnly},
+		{name: "the iOS app asking for no Live TV", uri: "/library/search?query=dune&searchTypes=movies%2Ctv&limit=100", header: asIOS(memberToken), claimed: true, platform: "iOS", result: plexsearch.ResultAdded},
+		{name: "the rule without the guide", uri: askedByIOS, header: asIOS(memberToken), noGuide: true, claimed: true, platform: "iOS", result: plexsearch.ResultAdded},
+		{name: "the owner's iOS app asking for no Live TV", uri: "/library/search?query=dune&searchTypes=movies%2Ctv&limit=100", header: asIOS(ownerToken), platform: "iOS", result: plexsearch.ResultOwner},
+		{name: "the rule without the guide, for the owner", uri: askedByIOS, header: asIOS(ownerToken), noGuide: true, platform: "iOS", result: plexsearch.ResultOwner},
 		{name: "a page", uri: askedByIOS, header: map[string]string{"X-Plex-Token": memberToken, "X-Plex-Platform": "iOS", "X-Plex-Container-Start": "0", "X-Plex-Container-Size": "20"}, platform: "iOS", result: plexsearch.ResultPaged},
 		{name: "no words", uri: strings.Replace(askedByIOS, "query=dune", "query=", 1), header: asIOS(memberToken), platform: "iOS", result: plexsearch.ResultNotTitles},
 	} {
@@ -202,7 +205,8 @@ func TestASearchThatDoesNotGainTheGuidesRows(t *testing.T) {
 }
 
 // A guide with nothing to add, or any doubt about it, leaves the answer as
-// Plex wrote it, byte for byte.
+// Plex wrote it, byte for byte: asked as the owner, whose search gains no
+// title of the cloud's either.
 func TestASearchTheGuideAddsNothingToIsPlexsAnswer(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -230,7 +234,7 @@ func TestASearchTheGuideAddsNothingToIsPlexsAnswer(t *testing.T) {
 			tc.set(r.plex)
 			own := plexOwn(t, r, askedByIOS)
 
-			resp, claimed := r.search.Divert(context.Background(), search(askedByIOS, asIOS(memberToken)))
+			resp, claimed := r.search.Divert(context.Background(), search(askedByIOS, asIOS(ownerToken)))
 			require.True(t, claimed)
 			body, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)

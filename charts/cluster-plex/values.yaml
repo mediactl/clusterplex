@@ -282,7 +282,10 @@ plex:
     # shows) by an account of `accounts` is answered with Plex's own answer
     # and, after it, the titles of the cloud catalogue the caller's library
     # does not hold, each as the cloud wrote it; the app opens Plex's own
-    # page for one, Add to Watchlist and all. Any doubt (the cloud slow or
+    # page for one, Add to Watchlist and all. Plex for iOS, which draws
+    # every row as one of the server's, is given each with no source, and
+    # the page it then asks this server for is answered from the cloud's;
+    # its own Watchlist button is on that page. Any doubt (the cloud slow or
     # down, the library not answering which titles it holds) leaves the
     # answer as Plex wrote it. The cloud is asked the words searched for
     # and the language, and nothing else: no token, no client identifier,

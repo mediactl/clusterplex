@@ -1279,17 +1279,22 @@ the same words (`limit=10`, within 2 s, kept one minute per words, types
 and language; it answers in a tenth of a second or three). Of the cloud's titles it drops those Plex's answer lists and
 those the caller's library holds (Plex is asked `/library/all?guid=...`
 with the caller's own token, so what is held is what the caller may see),
-and adds the rest after Plex's own results, each exactly as the cloud wrote
-it. A title's `source` names the Discover provider, which every account's
-app has, so the app opens Plex's own page for it. That holds for an app
-that asks for media that is not the library's (`includeExternalMedia=1`,
-as Plex Web does), and titles are added for such a search alone. Plex for
-iOS (2026.24.1) does not ask so and takes every row of the server's answer
-for a library item: a cloud title in the answer made it throw its whole
-screen away a third of a second after the answer came (its own log,
-2026-12-30, every answer the proxy wrote for a managed member; never one
-Plex wrote). A search that does not ask is left to Plex. Any doubt leaves the
-answer as Plex wrote it: the cloud slow or down, or Plex not saying which
+and adds the rest after Plex's own results. How a title is written depends
+on the app, which is told by whether its search asks for media that is not
+the library's (`includeExternalMedia=1`):
+
+- **An app that asks (Plex Web)** draws a row by its `source`. It is given
+  each title exactly as the cloud wrote it; the `source` names the Discover
+  provider, which every account's app has, so the app opens Plex's own page
+  for it, Add to Watchlist and all.
+- **Plex for iOS** does not ask, and takes every row of the server's answer
+  for one of the server's. It is given each title with no `source` and
+  otherwise as the cloud wrote it, and opens it by asking this server for
+  the title's page, which the proxy answers ("Plex for iOS" below).
+- **Any other app that does not ask** is left to Plex (`library_only`):
+  what it makes of such a row is not known.
+
+Any doubt leaves the answer as Plex wrote it: the cloud slow or down, or Plex not saying which
 titles it holds. A search waits for the cloud, so after three failures in
 a row the cloud is taken to be down and searches are answered at once
 without it for 30 s. Why it failed is logged at debug (subsystem `search`),
@@ -1307,7 +1312,8 @@ had no title the library lacks that the account may be shown), `owner`,
 or have not been read), `not_titles` (no words, or neither movies nor
 shows asked for), `paged`, `not_json` (asked in XML, which the cloud does
 not write its titles in), `library_only` (the search asks for no media
-that is not the library's), `plex_failed` (the request went on to Plex
+that is not the library's, and its app is not one seen to draw a cloud
+title as a row of the server's own), `plex_failed` (the request went on to Plex
 untouched), `cloud_failed`, `check_failed`, `guide` and `guide_none`, and
 `trial` (both below).
 `clusterplex_search_titles_added_total` counts the titles added. Only
@@ -1346,18 +1352,88 @@ app's searches gained nothing, and whose, without the words.
 It has no setting of its own: `observe` or `off` ends it with the cloud's
 titles, with no restart.
 
+#### Plex for iOS: the titles as rows of the server's own
+
+This is settled, built in and needs no setting beyond `mode: add` (owner,
+2026-12-30, after a managed member's search, tap and Watchlist press on a
+phone: "this looks perfect ... Lock this in"). It is three things, and each
+was found on the owner's phone with Plex for iOS 2026.24.1 (build 2364):
+
+1. **The row has no `source`.** The app takes every row of
+   `/library/search` for an item of the server's. A row that names the
+   Discover provider as its `source` made it throw its whole screen away a
+   third of a second after the answer came (its own log: after each of the
+   eight answers the proxy wrote for a managed member, never after one
+   Plex wrote). The same row with that one field gone it draws, under the
+   server's name. Nothing else of the row changes: a guide row's library
+   section, an `Image` list and the rest were tried on paper and turned out
+   not to matter.
+2. **The proxy answers the title's page.** The app opens the row as it
+   opens any item of the server's: `GET /library/metadata/{id}` (and for a
+   show or a season `/library/metadata/{id}/children`), with the cloud's
+   id, 24 hex digits where Plex's own are numbers. Plex has no such item
+   and answers 404, which the app shows as an error. The proxy answers
+   those two itself: the cloud's own page of the title, and its own list of
+   what the title holds (a show's seasons, a season's episodes), in the
+   container Plex gives a library item's page (`identifier:
+   com.plexapp.plugins.library`), less what the app asked Plex to leave out
+   (`excludeElements`) and with no `source` on a row.
+3. **The app's own Watchlist button does the rest.** On that page the app
+   shows its Watchlist button (the title's `guid` is Plex's own), and the
+   press goes from the app to Plex's cloud with the member's account: no
+   request for it reaches this server. A managed member has no other way
+   to a Watchlist in that app. clustarr reads a Home's managed members'
+   Watchlists with an import list (`spec.plex.accounts: managed`), so what
+   a member lists there is asked for at that list's next sync.
+
+Who gains this is the rule's `accounts`, as for any search, and an
+account's share holds for a row and for a page alike (the page gives the
+content rating; a season and an episode go by the show limits). The page
+and the list are answered for every account the rule takes in, whatever
+its app: they are asked of a row the proxy wrote, and the answer they
+replace is an error. The owner's requests, a friend's under `managed`, a
+title the share does not show and a cloud that does not answer are left to
+Plex, whose 404 it is.
+
+The cloud is asked for a page with nothing of the caller and no token. It
+gives a page so for the better known titles only (12 of 40 on 2026-12-30)
+and every page and list for an account, so what it refuses is asked again
+with the server's own token, the owner's account: Plex then knows that
+account asked for the title, and what the account did with it
+(`userState`, a view count, a rating) is taken out of the answer. A
+member's own token for this server is refused by the cloud and is never
+sent. What the cloud said of a title is kept ten minutes.
+
+Which apps are given such rows is a list in `pkg/plex/search/search.go`
+(`asOwnPlatforms`, by `X-Plex-Platform`; `iOS` alone). An app is added
+there when it has been seen, on an account on trial (below), to draw the
+row, to open it and to draw the page: the one app given a row it could not
+draw lost its whole screen. The tests in `pkg/plex/search/own_test.go` hold
+each part of this with no trial set, and fail when one is taken out.
+
+What keeps it working on a cluster: `mode: add` (and `accounts`) in the
+chart's values, a manager that can reach `discover.provider.plex.tv` (not
+`block-plex-tv`), and the server's own token for the pages the cloud keeps
+for an account. To see it from outside: `result="added"` with
+`platform="iOS"` in `clusterplex_search_requests_total`, and
+`result="served"` in `clusterplex_search_title_requests_total` when a
+member opens a title.
+
+#### A trial, for the next app
+
 `plex.discoverSearch.trial` is a trial of the cloud's titles in an app
 that does not ask for them, and no setting of the chart's: it is written
 into the config file (the `plex-config` ConfigMap's `config.yaml`) by hand
 for as long as a trial runs, is read as the rest of the section is, and is
-gone at the next render of the chart. Plex for iOS throws its screen away
-on a title as the cloud wrote it and draws a row of the Live TV guide,
-which is no library item either; what in the row makes the difference is
-not known, and the app logs nothing of it. A guide row names a library
-section (`librarySectionTitle`, `librarySectionID`, `librarySectionKey`),
-has an `Image` list and a `summary` and no `source`; a cloud title has none
-of the first three and names the Discover provider as its `source`, with a
-`slug` and a `playableKey`.
+gone at the next render of the chart. It is how the rows and the page of
+Plex for iOS were found (that app throws its screen away on a title as the
+cloud wrote it, draws a row of the Live TV guide, which is no library item
+either, and logs nothing of why), and it is how the next app is tried
+before it is added to the rule: a row of the guide names a library section
+(`librarySectionTitle`, `librarySectionID`, `librarySectionKey`), has an
+`Image` list and a `summary` and no `source`; a cloud title has none of the
+first three and names the Discover provider as its `source`, with a `slug`
+and a `playableKey`; any of those can be given or taken by a step.
 
 ```yaml
 plex:
@@ -1378,40 +1454,29 @@ An account the trial names, of those `accounts` takes in (never the
 owner), gains the titles in a search that does not say
 `includeExternalMedia=1` too, whatever app asks it: the same titles, held
 back by the same share, each row's metadata put through the steps in
-order. With no step the rows are as the cloud wrote them (what the app
-fails on). A step that is none refuses the whole section, which keeps the
+order, in place of the rule's own (so in Plex for iOS too, where the rule
+would drop the `source`). With no step the rows are as the cloud wrote them
+(what Plex for iOS fails on, and what a later version of it is measured
+against). A step that is none refuses the whole section, which keeps the
 last settings and is said once in the log. `result` is `trial` for such a
 search; a search that asks for the titles is as it was, for the account
 on trial as for anyone.
 
-A row without its `source` drew on the owner's phone (2026-12-30), and the
-app then opened it as one of the server's: `GET /library/metadata/{id}`
-(and for a show `/library/metadata/{id}/children`) with the cloud's id, 24
-hex digits where Plex's own are numbers. Plex has no such item and answers
-404, which the app shows as an error. So an account on trial is answered
-those two by the proxy: the cloud's own page of the title, and its own list
-of what the title holds (a show's seasons, a season's episodes), in the
-container Plex gives a library item's page, less what the app asked Plex
-to leave out (`excludeElements`). The cloud is asked with nothing of the
-caller and no token; it gives a page so for the better known titles only
-(12 of 40 on 2026-12-30) and every page and list for an account, so what
-it refuses is asked again with the server's own token, the owner's
-account: Plex then knows that account asked for the title, and what the
-account did with it (`userState`, a view count) is taken out of the
-answer. The account's share holds as it does for a search, by the content
-rating the page gives. What the cloud said of a title is kept ten
-minutes. `trial.page` lists steps for the page's metadata as `shape` does
-for a row, and `@field=value` there sets a field of the page's container.
-Anyone else's request, a title the share does not show and a cloud that
-does not answer leave the request to Plex, whose 404 it is.
+An account on trial is answered a title's page and list as any account
+the rule takes in is, with the trial's steps on top: a row of a list goes
+through `shape`, and `trial.page` lists steps for the page's metadata as
+`shape` does for a row; `@field=value` there sets a field of the page's
+container. No step is needed for Plex for iOS.
 
 Every request that names a cloud title is counted,
 `clusterplex_search_title_requests_total{platform,asked,result}` (`asked`
 is `page`, `children` or `other`; `result` is `served`, or what left it to
 Plex: `observed`, `not_taken`, `withheld`, `unknown`, `cloud_failed`,
 `not_json`), and at debug logged by its method, its path with the ids left
-out and the names of its parameters: what an app asks of such a title to
-play it or to mark it watched is not known, and is read there.
+out and the names of its parameters: what an app asks of such a title
+besides its page (to play it, to mark it watched) is left to Plex, and is
+read there. On the owner's phone the page, the seasons and the Watchlist
+press brought the server nothing else that named the title.
 
 Whether searches are looked at at all (`off` or not) is read at the
 manager's start, since with something to look at the proxy ends TLS. Past
@@ -1420,8 +1485,11 @@ as its `logging:` section is: `mode: off` then leaves every search to Plex,
 and who gains the titles changes with no restart of the manager, which
 would be a restart of Plex.
 
-Putting a title on a managed account's Watchlist does not make clustarr
-want it: clustarr reads the owner's Watchlist and friends' only.
+A title on a managed account's Watchlist is clustarr's to ask for: an
+import list with `spec.plex.accounts: managed` reads the Watchlists of the
+Home's managed members (by a profile switch on the owner's token), beside
+the lists that read the owner's and friends'. Without such a list nothing
+reads a member's.
 
 ## Live TV: clustarr's IPTVProviders as DVRs
 

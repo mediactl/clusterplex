@@ -41,18 +41,31 @@
 // rating the share does not allow, or whose rating was not given, is not
 // added.
 //
-// The titles are added for a search that asks for media that is not the
-// library's (includeExternalMedia=1) and for no other. Plex Web asks so,
-// and draws a row by its source. Plex for iOS does not (2026.24.1, build
-// 2364: searchTypes and limit alone): it takes every row of the server's
-// answer for an item of the library, and a row of the cloud's, which has
-// no library, no Image and an address for a thumb, made it throw its
-// whole screen away a third of a second after the answer came, where the
-// same search answered by Plex drew (the app's own log, 2026-12-30: after
-// each of the eight answers the divert wrote for a managed member that
-// the app drew, the root's hooks cleaned up and nothing more was logged
-// until the app was started again; after none of the ten Plex wrote). An
-// app that does not ask is left to Plex.
+// How a title is written depends on what the app does with a row, and that
+// is told by whether its search asks for media that is not the library's
+// (includeExternalMedia=1). Plex Web asks so, and draws a row by its source:
+// it is given each title exactly as the cloud wrote it, and opens Plex's own
+// page of it.
+//
+// Plex for iOS does not ask (2026.24.1, build 2364: searchTypes and limit
+// alone). It takes every row of the server's answer for an item of the
+// server's, and a row that names the Discover provider as its source made it
+// throw its whole screen away a third of a second after the answer came (the
+// app's own log, 2026-12-30: after each of the eight answers the divert
+// wrote for a managed member, the root's hooks cleaned up and nothing more
+// was logged until the app was started again; after none of the ten Plex
+// wrote). The same row without its source it draws (the owner's phone,
+// 2026-12-30), and opens as it opens any item of the server's: by asking
+// this server for the title's page, which the divert answers from the
+// cloud's (title.go). On that page the app offers its own Watchlist button,
+// and the member's press goes from the app to Plex's cloud (the owner,
+// 2026-12-30, as a managed member: "I searched, tapped, got to the page and
+// added to watchlist - so this looks perfect"). So a search that does not
+// ask, by an app seen to do all of that (asOwnPlatforms), gains the titles
+// with no source, each otherwise as the cloud wrote it. Any other app that
+// does not ask is left to Plex: what it makes of such a row is not known,
+// and is found out on an account on trial (trial.go) before it is added
+// here.
 package search
 
 import (
@@ -159,9 +172,9 @@ const (
 	// ResultPaged: the search asks for a page of the answer.
 	ResultPaged = "paged"
 	// ResultLibraryOnly: the search does not ask for media that is not
-	// the library's (includeExternalMedia), so its app is not one to be
-	// given a row that is not a library item: Plex for iOS is thrown by
-	// one.
+	// the library's (includeExternalMedia), and its app is not one seen to
+	// draw a title of the cloud's as a row of the server's own
+	// (asOwnPlatforms): it is given none.
 	ResultLibraryOnly = "library_only"
 	// ResultNotJSON: the search asks for XML, which the cloud does not
 	// write its titles in.
@@ -176,7 +189,8 @@ const (
 	ResultGuideNone = "guide_none"
 	// ResultTrial: the search does not ask for media that is not the
 	// library's and its account is on trial (trial.go): the answer carries
-	// the cloud's titles, each reshaped by the trial's steps.
+	// the cloud's titles, each reshaped by the trial's steps and not as
+	// the rule would write them.
 	ResultTrial = "trial"
 	// ResultPlexFailed: Plex did not answer the search asked on the
 	// caller's behalf; the caller's own request went on to it.
@@ -212,6 +226,26 @@ var (
 	errCloudAnswer  = errors.New("the cloud's answer is no use")
 	errCloudDown    = errors.New("the cloud failed several searches in a row and is not asked for now")
 )
+
+// asOwnPlatforms are the apps, by X-Plex-Platform, whose search of the
+// library alone gains the cloud's titles as rows of the server's own: those
+// seen to draw such a row, to open it by asking this server for the title's
+// page, and to draw that page (Plex for iOS 2026.24.1 on the owner's phone,
+// 2026-12-30). An app is added here when it has been seen to do all three,
+// on an account on trial: one that fails on such a row fails as Plex for iOS
+// did on a row with a source, with its whole screen.
+var asOwnPlatforms = []string{"iOS"}
+
+// asOwn is what makes a title of the cloud's a row such an app takes for
+// one of the server's: it names no source. Nothing else of the row changes:
+// its key is already the path of its page on this server, where the divert
+// answers it.
+var asOwn = []Step{{do: stepDrop, field: "source"}}
+
+// drawsAsOwn reports whether an app of platform is one of asOwnPlatforms.
+func drawsAsOwn(platform string) bool {
+	return slices.ContainsFunc(asOwnPlatforms, func(p string) bool { return strings.EqualFold(p, platform) })
+}
 
 // Config is what a Search is made from.
 type Config struct {
@@ -258,7 +292,8 @@ type Rule struct {
 	// caller. It needs neither Add nor the cloud.
 	Guide bool
 	// Trial gives the accounts it names the cloud's titles in a search
-	// that does not ask for media outside the library, reshaped (trial.go).
+	// that does not ask for media outside the library, whatever the app,
+	// reshaped by its steps in place of the rule's own (trial.go).
 	Trial Trial
 }
 
@@ -395,9 +430,11 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	var (
 		account plexaccounts.Account
 		left    string
-		// tried is a search that does not ask for media outside the
-		// library, of an account on trial: it gains the titles reshaped.
-		tried bool
+		// shape is the steps each title's row goes through, nil for a row
+		// as the cloud wrote it, and became what the search is counted as
+		// when it gains one.
+		shape  *[]Step
+		became = ResultAdded
 	)
 	switch {
 	case !rule.Add:
@@ -405,10 +442,18 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	case types == "":
 		left = ResultNotTitles
 	case q.Get(externalMedia) != "1":
+		// The app draws every row as one of the server's. One seen to
+		// draw a title so, and to open it, gains the titles with no
+		// source; an account on trial gains them by the trial's steps,
+		// whatever its app; any other search is Plex's.
 		left = ResultLibraryOnly
-		if len(rule.Trial.Accounts) > 0 {
-			if on, out := s.leftOut(param(req, q, "X-Plex-Token"), rule); out == "" && rule.Trial.takes(on) {
-				account, left, tried = on, "", true
+		if own := drawsAsOwn(who.platform); own || len(rule.Trial.Accounts) > 0 {
+			on, out := s.leftOut(param(req, q, "X-Plex-Token"), rule)
+			switch {
+			case out == "" && rule.Trial.takes(on):
+				account, left, shape, became = on, "", &rule.Trial.Shape, ResultTrial
+			case own:
+				account, left, shape = on, out, &asOwn
 			}
 		}
 	default:
@@ -455,11 +500,7 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		if titles := <-found; titles == nil {
 			result = ResultCloudFailed
 		} else {
-			var shape *[]Step
-			if tried {
-				shape = &rule.Trial.Shape
-			}
-			out, added, result = s.add(ctx, req, q, body, account, titles, shape)
+			out, added, result = s.add(ctx, req, q, body, account, titles, shape, became)
 		}
 	}
 	if guide {
@@ -865,10 +906,11 @@ func cloudTitles(body []byte) ([]title, bool) {
 // add is Plex's answer with the titles the caller's library lacks, and
 // account may be shown, added: the answer, how many it gained, and what
 // became of the search. An answer it cannot read, and a library it cannot
-// ask, leave the answer as Plex wrote it. With a shape the search is one on
-// trial (trial.go): each title's row is reshaped by it, and one that does
-// not come out of that is not added.
-func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body []byte, account plexaccounts.Account, titles []title, shape *[]Step) ([]byte, int, string) {
+// ask, leave the answer as Plex wrote it. With a shape each title's row is
+// reshaped by it (a row for an app that takes it for the server's own, or a
+// trial's, trial.go), and one that does not come out of that is not added.
+// became is what a search that gains a title is counted as.
+func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body []byte, account plexaccounts.Account, titles []title, shape *[]Step, became string) ([]byte, int, string) {
 	var doc, mc map[string]json.RawMessage
 	if json.Unmarshal(body, &doc) != nil || json.Unmarshal(doc["MediaContainer"], &mc) != nil {
 		return body, 0, ResultNotJSON
@@ -908,12 +950,11 @@ func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body 
 			s.cfg.Metrics.withhold(why)
 			continue
 		}
-		row, became := t.raw, ResultAdded
+		row := t.raw
 		if shape != nil {
 			if row = reshaped(t.raw, *shape); row == nil {
 				continue
 			}
-			became = ResultTrial
 		}
 		results = append(results, row)
 		added++

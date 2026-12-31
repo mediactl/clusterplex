@@ -3,7 +3,7 @@ package search
 // The page of a title of the cloud's.
 //
 // A row of the cloud's that an app draws as one of the server's (a row
-// without its source, trial.go) is opened as one: the app asks this server
+// without its source, search.go) is opened as one: the app asks this server
 // for /library/metadata/{id}, and for a show /library/metadata/{id}/children,
 // with the cloud's id, 24 hex digits where Plex's own are numbers. Plex has
 // no such item and answers 404, which the app shows as an error (the owner's
@@ -11,7 +11,18 @@ package search
 // clicking"). So the divert answers those two itself, from the cloud's own
 // page of the title and its own list of what the title holds (a show's
 // seasons, a season's episodes), in the container Plex gives a library
-// item's, for the accounts on trial alone.
+// item's, for every account the rule adds the titles for, whatever its app:
+// a page is asked of a row the divert wrote, and the answer it replaces is
+// an error.
+//
+// Plex for iOS draws that page as it draws a library item's, and puts its
+// own Watchlist button on it: the title's guid is Plex's own, and the app
+// sends the press to Plex's cloud itself, with the member's account (the
+// owner's phone, 2026-12-30, as a managed member: page and seasons answered
+// here, the title on the member's Watchlist, and no other request that named
+// the title reached this server). A managed member has no other way to a
+// Watchlist in that app. What is on a member's Watchlist is clustarr's to
+// act on.
 //
 // The cloud is asked with nothing of the caller, as a search is. It gives a
 // page asked with no token for the better known titles only, and every page
@@ -24,10 +35,11 @@ package search
 // answered the page of a title its share lets it be shown, by the rule a
 // search holds to; any other request goes on to Plex, whose 404 it is.
 //
-// What else an app asks of such an id (to play it, to mark it watched, its
-// related titles) is not known. Every request that names one is logged at
-// debug, its path and the names of its parameters, never a value, so that
-// the next thing to answer is seen and not guessed.
+// What else an app may ask of such an id (to play it, to mark it watched,
+// its related titles) is left to Plex. Every request that names one is
+// counted and, at debug, logged by its path and the names of its
+// parameters, never a value, so that the next thing to answer is seen and
+// not guessed.
 
 import (
 	"context"
@@ -58,8 +70,8 @@ const (
 	// TitleObserved: a request that names a cloud title and is neither its
 	// page nor its list; it went on to Plex.
 	TitleObserved = "observed"
-	// TitleNotTaken: the caller is not an account the rule takes in, or is
-	// not on trial.
+	// TitleNotTaken: the caller is not an account the rule adds the titles
+	// for.
 	TitleNotTaken = "not_taken"
 	// TitleWithheld: the account's share does not let it be shown the
 	// title.
@@ -130,8 +142,8 @@ func asksTitle(req *http.Request) (id, what string) {
 }
 
 // title answers a request that names a cloud title: its page or its list
-// for an account on trial that may be shown it, claimed; anything else is
-// counted, logged at debug and left to Plex.
+// for an account the rule takes in that may be shown it, claimed; anything
+// else is counted, logged at debug and left to Plex.
 func (s *Search) title(ctx context.Context, req *http.Request, rule Rule, id, what string) (*http.Response, bool) {
 	q := req.URL.Query()
 	who := caller{platform: param(req, q, "X-Plex-Platform"), product: param(req, q, "X-Plex-Product"), route: what}
@@ -148,8 +160,13 @@ func (s *Search) title(ctx context.Context, req *http.Request, rule Rule, id, wh
 		return left(TitleObserved)
 	}
 	account, out := s.leftOut(token, rule)
-	if out != "" || !rule.Trial.takes(account) {
+	if out != "" {
 		return left(TitleNotTaken)
+	}
+	// The steps of a trial are for its accounts alone.
+	var trial Trial
+	if rule.Trial.takes(account) {
+		trial = rule.Trial
 	}
 	if !strings.Contains(req.Header.Get("Accept"), "json") {
 		return left(TitleNotJSON)
@@ -185,7 +202,7 @@ func (s *Search) title(ctx context.Context, req *http.Request, rule Rule, id, wh
 				continue
 			}
 			delete(row, "source")
-			if !apply(row, rule.Trial.Shape) {
+			if !apply(row, trial.Shape) {
 				continue
 			}
 			if out, err := marshal(row); err == nil {
@@ -200,7 +217,7 @@ func (s *Search) title(ctx context.Context, req *http.Request, rule Rule, id, wh
 			}
 		}
 		delete(md, "source")
-		if !apply(md, rule.Trial.Page) {
+		if !apply(md, trial.Page) {
 			return left(TitleCloudFailed)
 		}
 		out, err := marshal(md)
@@ -215,7 +232,7 @@ func (s *Search) title(ctx context.Context, req *http.Request, rule Rule, id, wh
 	var err1, err2 error
 	mc["size"] = json.RawMessage(fmt.Sprint(len(rows)))
 	mc["Metadata"], err1 = marshal(rows)
-	contained(mc, rule.Trial.Page)
+	contained(mc, trial.Page)
 	body, err2 := marshal(map[string]any{"MediaContainer": mc})
 	if err1 != nil || err2 != nil {
 		return left(TitleCloudFailed)

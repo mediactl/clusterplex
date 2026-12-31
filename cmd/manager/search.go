@@ -60,12 +60,13 @@ type DiscoverSearchConfig struct {
 	// plex.tv lists for the server but the owner's).
 	Accounts string `mapstructure:"accounts"`
 	// Trial is a trial of the cloud's titles in an app that does not ask
-	// for them (Plex for iOS, which throws its screen away on a title as
-	// the cloud wrote it): the accounts it names, of those Accounts takes
-	// in, gain the titles in such a search too, each row reshaped by the
-	// steps it lists (pkg/plex/search, trial.go). The chart renders none of
-	// it: it is written into the config file by hand for as long as a
-	// trial runs, and is read as the rest of the section is, with no
+	// for them and is not yet one the rule gives them to (Plex for iOS is:
+	// its rows and its page were found by one, and are the rule's own
+	// now): the accounts it names, of those Accounts takes in, gain the
+	// titles in such a search, each row reshaped by the steps it lists in
+	// place of the rule's (pkg/plex/search, trial.go). The chart renders
+	// none of it: it is written into the config file by hand for as long
+	// as a trial runs, and is read as the rest of the section is, with no
 	// restart.
 	Trial DiscoverSearchTrial `mapstructure:"trial"`
 }

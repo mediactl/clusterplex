@@ -261,7 +261,8 @@ func TestAPageGoesThroughTheTrialsSteps(t *testing.T) {
 	assert.NotContains(t, md, "librarySectionTitle")
 }
 
-// A page is for an account on trial that may be shown the title. Anyone
+// A page is for an account the rule adds the titles for, that may be shown
+// the title (a member no trial names among them: own_test.go). Anyone
 // else's request goes on to Plex, whose 404 it is, and the cloud is not
 // asked for an account the rule does not take in.
 func TestACloudTitlesPageIsLeftToPlex(t *testing.T) {
@@ -271,8 +272,6 @@ func TestACloudTitlesPageIsLeftToPlex(t *testing.T) {
 		result                   string
 		asked                    bool
 	}{
-		{name: "a member the trial does not name", uri: pagePath + aFilm, token: memberToken, accounts: []int64{12}, result: plexsearch.TitleNotTaken},
-		{name: "no account on trial", uri: pagePath + aFilm, token: memberToken, result: plexsearch.TitleNotTaken},
 		{name: "the owner", uri: pagePath + aFilm, token: ownerToken, accounts: []int64{0, member}, result: plexsearch.TitleNotTaken},
 		{name: "one of the owner's devices", uri: pagePath + aFilm, token: deviceToken, accounts: []int64{0, member}, result: plexsearch.TitleNotTaken},
 		{name: "a friend named, where the rule is for managed accounts", uri: pagePath + aFilm, token: friendToken, accounts: []int64{13}, result: plexsearch.TitleNotTaken},
