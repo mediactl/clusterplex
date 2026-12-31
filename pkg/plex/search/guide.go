@@ -80,6 +80,7 @@ func (s *Search) guideRows(ctx context.Context, req *http.Request, q url.Values)
 	defer cancel()
 	paths := s.guides(ctx, req, q)
 	if len(paths) == 0 {
+		s.cfg.Logger.DebugContext(ctx, "Plex lists the caller no Live TV guide to search")
 		return nil
 	}
 	// The search as it came, client parameters and all (a browser app

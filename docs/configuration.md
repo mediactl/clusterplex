@@ -1308,8 +1308,8 @@ or have not been read), `not_titles` (no words, or neither movies nor
 shows asked for), `paged`, `not_json` (asked in XML, which the cloud does
 not write its titles in), `library_only` (the search asks for no media
 that is not the library's), `plex_failed` (the request went on to Plex
-untouched), `cloud_failed`, `check_failed`, and `guide` and `guide_none`
-(below).
+untouched), `cloud_failed`, `check_failed`, `guide` and `guide_none`, and
+`trial` (both below).
 `clusterplex_search_titles_added_total` counts the titles added. Only
 searches the proxy reads are seen: plain HTTP, and TLS the proxy ends with
 Plex's own certificate.
@@ -1338,8 +1338,51 @@ as the library does); none, a refusal or an answer that does not read
 leaves the answer as Plex wrote it. `result` is then `guide` (rows were
 added and the search is not one that gains the cloud's titles) or
 `guide_none`; `clusterplex_search_guide_rows_added_total` counts the rows.
+At debug (`logging.subsystems.search: debug`) the pod logs, for each
+search asked of the guides, whose it was (`owner`, `managed`,
+`not_managed` or `unknown`), how many letters it had and how many rows the
+guides gave, and says when Plex lists the caller no guide: which of an
+app's searches gained nothing, and whose, without the words.
 It has no setting of its own: `observe` or `off` ends it with the cloud's
 titles, with no restart.
+
+`plex.discoverSearch.trial` is a trial of the cloud's titles in an app
+that does not ask for them, and no setting of the chart's: it is written
+into the config file (the `plex-config` ConfigMap's `config.yaml`) by hand
+for as long as a trial runs, is read as the rest of the section is, and is
+gone at the next render of the chart. Plex for iOS throws its screen away
+on a title as the cloud wrote it and draws a row of the Live TV guide,
+which is no library item either; what in the row makes the difference is
+not known, and the app logs nothing of it. A guide row names a library
+section (`librarySectionTitle`, `librarySectionID`, `librarySectionKey`),
+has an `Image` list and a `summary` and no `source`; a cloud title has none
+of the first three and names the Discover provider as its `source`, with a
+`slug` and a `playableKey`.
+
+```yaml
+plex:
+  discoverSearch:
+    mode: add
+    accounts: managed
+    trial:
+      accounts: [123456]        # plex.tv account ids
+      shape:
+        - "-source"             # drop a field of the row's metadata
+        - "+librarySectionTitle=On Plex"   # set one: JSON when it is JSON, else text
+        - "+librarySectionID=0"
+        - image                 # an Image list from thumb and art
+        - genre                 # each Genre names its tag alone
+```
+
+An account the trial names, of those `accounts` takes in (never the
+owner), gains the titles in a search that does not say
+`includeExternalMedia=1` too, whatever app asks it: the same titles, held
+back by the same share, each row's metadata put through the steps in
+order. With no step the rows are as the cloud wrote them (what the app
+fails on). A step that is none refuses the whole section, which keeps the
+last settings and is said once in the log. `result` is `trial` for such a
+search; a search that asks for the titles is as it was, for the account
+on trial as for anyone.
 
 Whether searches are looked at at all (`off` or not) is read at the
 manager's start, since with something to look at the proxy ends TLS. Past

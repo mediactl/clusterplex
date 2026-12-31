@@ -265,3 +265,49 @@ func TestTheGuidesRowsGoAfterTheCloudsTitles(t *testing.T) {
 	assert.EqualValues(t, 1, r.counted(t, "iOS", "library", plexsearch.ResultAdded))
 	assert.EqualValues(t, 2, guideRows(t, r))
 }
+
+// What the log keeps of a search asked of the guides, at debug: whose it
+// was, how many letters and how many rows, so that an app's search that
+// gained nothing of the guide can be told from one that was never asked.
+// Never the words, and never a token.
+func TestTheLogSaysWhoseSearchTheGuidesWereAsked(t *testing.T) {
+	for _, tc := range []struct {
+		name, token, caller string
+		rows                int
+		none                bool
+	}{
+		{name: "the owner", token: ownerToken, caller: "owner", rows: 2},
+		{name: "one of the owner's devices", token: deviceToken, caller: "owner", rows: 2},
+		{name: "a managed member", token: memberToken, caller: "managed", rows: 2},
+		{name: "a friend", token: friendToken, caller: "not_managed", rows: 2},
+		{name: "an account plex.tv does not list", token: "a-token-nobody-knows", caller: "unknown", rows: 2},
+		{name: "a caller Plex lists no guide", token: ownerToken, caller: "owner", none: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := guideRig(t)
+			if tc.none {
+				r.plex.providers = nil
+			}
+			_, claimed := r.search.Divert(context.Background(), search(askedByIOS, asIOS(tc.token)))
+			require.True(t, claimed)
+
+			var lines []map[string]any
+			for line := range strings.SplitSeq(strings.TrimSpace(r.logged.String()), "\n") {
+				var entry map[string]any
+				require.NoError(t, json.Unmarshal([]byte(line), &entry), line)
+				if entry["msg"] == "the Live TV guides were asked a search" {
+					lines = append(lines, entry)
+				}
+			}
+			require.Len(t, lines, 1)
+			assert.Equal(t, tc.caller, lines[0]["caller"])
+			assert.Equal(t, "iOS", lines[0]["platform"])
+			assert.EqualValues(t, 4, lines[0]["letters"])
+			assert.EqualValues(t, tc.rows, lines[0]["rows"])
+			assert.Equal(t, tc.none, strings.Contains(r.logged.String(), "Plex lists the caller no Live TV guide to search"))
+
+			assert.NotContains(t, r.logged.String(), "dune")
+			assert.NotContains(t, r.logged.String(), tc.token)
+		})
+	}
+}

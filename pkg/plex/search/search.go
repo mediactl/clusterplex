@@ -74,6 +74,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	plexaccounts "github.com/mediactl/clusterplex/pkg/plex/accounts"
 )
@@ -173,6 +174,10 @@ const (
 	// has none for the words, the caller has no guide, or it did not
 	// answer in time. The answer is Plex's as it wrote it.
 	ResultGuideNone = "guide_none"
+	// ResultTrial: the search does not ask for media that is not the
+	// library's and its account is on trial (trial.go): the answer carries
+	// the cloud's titles, each reshaped by the trial's steps.
+	ResultTrial = "trial"
 	// ResultPlexFailed: Plex did not answer the search asked on the
 	// caller's behalf; the caller's own request went on to it.
 	ResultPlexFailed = "plex_failed"
@@ -252,6 +257,9 @@ type Rule struct {
 	// TV guide (guide.go), whoever asks: Plex answers the guide as the
 	// caller. It needs neither Add nor the cloud.
 	Guide bool
+	// Trial gives the accounts it names the cloud's titles in a search
+	// that does not ask for media outside the library, reshaped (trial.go).
+	Trial Trial
 }
 
 // Search is the proxy's part in a search of the library.
@@ -373,6 +381,9 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 	var (
 		account plexaccounts.Account
 		left    string
+		// tried is a search that does not ask for media outside the
+		// library, of an account on trial: it gains the titles reshaped.
+		tried bool
 	)
 	switch {
 	case !rule.Add:
@@ -381,6 +392,11 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		left = ResultNotTitles
 	case q.Get(externalMedia) != "1":
 		left = ResultLibraryOnly
+		if len(rule.Trial.Accounts) > 0 {
+			if on, out := s.leftOut(param(req, q, "X-Plex-Token"), rule); out == "" && rule.Trial.takes(on) {
+				account, left, tried = on, "", true
+			}
+		}
 	default:
 		account, left = s.leftOut(param(req, q, "X-Plex-Token"), rule)
 	}
@@ -425,7 +441,11 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		if titles := <-found; titles == nil {
 			result = ResultCloudFailed
 		} else {
-			out, added, result = s.add(ctx, req, q, body, account, titles)
+			var shape *[]Step
+			if tried {
+				shape = &rule.Trial.Shape
+			}
+			out, added, result = s.add(ctx, req, q, body, account, titles, shape)
 		}
 	}
 	if guide {
@@ -433,6 +453,12 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		// became of the search is what became of the cloud's titles when
 		// it is one that gains those.
 		rows := <-listed
+		if s.cfg.Logger.Enabled(ctx, slog.LevelDebug) {
+			// Who asked and how much they had typed, never what: which of
+			// an app's searches gained nothing of the guide, and whose.
+			s.cfg.Logger.DebugContext(ctx, "the Live TV guides were asked a search", "platform", who.platform,
+				"caller", s.asker(param(req, q, "X-Plex-Token")), "letters", utf8.RuneCountInString(words), "rows", len(rows))
+		}
 		with, ok := appended(out, rows)
 		switch {
 		case ok && len(rows) > 0:
@@ -508,6 +534,15 @@ func (s *Search) leftOut(token string, rule Rule) (plexaccounts.Account, string)
 		return account, ResultNotManaged
 	}
 	return account, ""
+}
+
+// asker is whose a search is, for the log: owner, managed, not_managed
+// (a friend) or unknown (plex.tv's lists do not name the token).
+func (s *Search) asker(token string) string {
+	if _, out := s.leftOut(token, Rule{}); out != "" {
+		return out
+	}
+	return "managed"
 }
 
 // limits are what account's share lets it be shown of a title of kind.
@@ -816,8 +851,10 @@ func cloudTitles(body []byte) ([]title, bool) {
 // add is Plex's answer with the titles the caller's library lacks, and
 // account may be shown, added: the answer, how many it gained, and what
 // became of the search. An answer it cannot read, and a library it cannot
-// ask, leave the answer as Plex wrote it.
-func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body []byte, account plexaccounts.Account, titles []title) ([]byte, int, string) {
+// ask, leave the answer as Plex wrote it. With a shape the search is one on
+// trial (trial.go): each title's row is reshaped by it, and one that does
+// not come out of that is not added.
+func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body []byte, account plexaccounts.Account, titles []title, shape *[]Step) ([]byte, int, string) {
 	var doc, mc map[string]json.RawMessage
 	if json.Unmarshal(body, &doc) != nil || json.Unmarshal(doc["MediaContainer"], &mc) != nil {
 		return body, 0, ResultNotJSON
@@ -848,7 +885,7 @@ func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body 
 	if !ok {
 		return body, 0, ResultCheckFailed
 	}
-	added := 0
+	added, result := 0, ResultNone
 	for _, t := range lacking {
 		if held[t.guid] {
 			continue
@@ -857,8 +894,16 @@ func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body 
 			s.cfg.Metrics.withhold(why)
 			continue
 		}
-		results = append(results, t.raw)
+		row, became := t.raw, ResultAdded
+		if shape != nil {
+			if row = reshaped(t.raw, *shape); row == nil {
+				continue
+			}
+			became = ResultTrial
+		}
+		results = append(results, row)
 		added++
+		result = became
 	}
 	if added == 0 {
 		return body, 0, ResultNone
@@ -867,7 +912,7 @@ func (s *Search) add(ctx context.Context, req *http.Request, q url.Values, body 
 	if err != nil {
 		return body, 0, ResultNotJSON
 	}
-	return out, added, ResultAdded
+	return out, added, result
 }
 
 // marshal is v as JSON with what Plex and the cloud wrote left as written:

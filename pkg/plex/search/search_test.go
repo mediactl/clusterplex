@@ -2,6 +2,7 @@ package search_test
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
@@ -281,6 +282,27 @@ type rig struct {
 	target string
 	// rule is what Rule answers; a test may change it between searches.
 	rule plexsearch.Rule
+	// logged is what the Search logged, debug lines included, as JSON.
+	logged *lockedBuffer
+}
+
+// lockedBuffer is a buffer the Search's goroutines may write while a test
+// reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // who is the rig's directory of accounts, as pkg/plex/accounts answers:
@@ -306,7 +328,7 @@ func newRig(t *testing.T, observe bool) *rig {
 	t.Helper()
 	fixture, err := os.ReadFile("testdata/cloud.json")
 	require.NoError(t, err)
-	r := &rig{plex: &plexStub{}, cloud: &cloudStub{body: fixture}, reg: prometheus.NewRegistry(), rule: plexsearch.Rule{Add: !observe, Guide: !observe}}
+	r := &rig{plex: &plexStub{}, cloud: &cloudStub{body: fixture}, reg: prometheus.NewRegistry(), rule: plexsearch.Rule{Add: !observe, Guide: !observe}, logged: &lockedBuffer{}}
 	plex := httptest.NewServer(r.plex)
 	t.Cleanup(plex.Close)
 	cloud := httptest.NewServer(r.cloud)
@@ -318,7 +340,7 @@ func newRig(t *testing.T, observe bool) *rig {
 		Who:     who,
 		Owner:   func() string { return ownerToken },
 		Metrics: plexsearch.NewMetrics(r.reg),
-		Logger:  slog.New(slog.DiscardHandler),
+		Logger:  slog.New(slog.NewJSONHandler(r.logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	require.NoError(t, err)
 	return r

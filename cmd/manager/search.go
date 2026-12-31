@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -58,6 +59,28 @@ type DiscoverSearchConfig struct {
 	// 2026-12-30: "Only managed accounts") or "everyone" (every account
 	// plex.tv lists for the server but the owner's).
 	Accounts string `mapstructure:"accounts"`
+	// Trial is a trial of the cloud's titles in an app that does not ask
+	// for them (Plex for iOS, which throws its screen away on a title as
+	// the cloud wrote it): the accounts it names, of those Accounts takes
+	// in, gain the titles in such a search too, each row reshaped by the
+	// steps it lists (pkg/plex/search, trial.go). The chart renders none of
+	// it: it is written into the config file by hand for as long as a
+	// trial runs, and is read as the rest of the section is, with no
+	// restart.
+	Trial DiscoverSearchTrial `mapstructure:"trial"`
+}
+
+// DiscoverSearchTrial is plex.discoverSearch.trial.
+type DiscoverSearchTrial struct {
+	// Accounts are the plex.tv ids of the accounts on trial; with none
+	// there is no trial.
+	Accounts []int64 `mapstructure:"accounts"`
+	// Shape is the steps a title's row goes through, in order: "-field"
+	// drops a field of its metadata, "+field=value" sets one (value as
+	// JSON when it is JSON, else as text), "image" gives it an Image list
+	// from its thumb and art, "genre" has each Genre name its tag alone.
+	// With none the rows are as the cloud wrote them.
+	Shape []string `mapstructure:"shape"`
 }
 
 func loadDiscoverSearch(v *viper.Viper) (DiscoverSearchConfig, error) {
@@ -78,6 +101,9 @@ func loadDiscoverSearch(v *viper.Viper) (DiscoverSearchConfig, error) {
 	case discoverSearchManaged, discoverSearchEveryone:
 	default:
 		return ds, fmt.Errorf("%s.accounts: %q is not managed or everyone", discoverSearchKey, ds.Accounts)
+	}
+	if _, err := plexsearch.ParseShape(ds.Trial.Shape); err != nil {
+		return ds, fmt.Errorf("%s.trial.shape: %w", discoverSearchKey, err)
 	}
 	return ds, nil
 }
@@ -113,6 +139,8 @@ type searchFileMark struct {
 // rule is what the settings have a search do. blocked is a deployment kept
 // away from Plex's own services: there nothing is added.
 func (c DiscoverSearchConfig) rule(blocked bool) plexsearch.Rule {
+	// The steps read: loadDiscoverSearch refuses a section whose do not.
+	shape, _ := plexsearch.ParseShape(c.Trial.Shape)
 	return plexsearch.Rule{
 		Add:      c.Mode == discoverSearchAdd && !blocked,
 		Everyone: c.Accounts == discoverSearchEveryone,
@@ -120,6 +148,7 @@ func (c DiscoverSearchConfig) rule(blocked bool) plexsearch.Rule {
 		// services, but a deployment kept away from them observes, as it
 		// says at its start.
 		Guide: c.Mode == discoverSearchAdd && !blocked,
+		Trial: plexsearch.Trial{Accounts: c.Trial.Accounts, Shape: shape},
 	}
 }
 
@@ -155,8 +184,9 @@ func (s *searchSettings) current() DiscoverSearchConfig {
 		return s.cur
 	}
 	s.bad = false
-	if next != s.cur {
-		s.log.Info(discoverSearchKey+" changed", "mode", next.Mode, "accounts", next.Accounts)
+	if !reflect.DeepEqual(next, s.cur) {
+		s.log.Info(discoverSearchKey+" changed", "mode", next.Mode, "accounts", next.Accounts,
+			"trialAccounts", len(next.Trial.Accounts), "trialShape", next.Trial.Shape)
 		s.cur = next
 	}
 	return s.cur

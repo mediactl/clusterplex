@@ -63,6 +63,13 @@ func TestDiscoverSearchIsOffAndForManagedAccountsUnlessSet(t *testing.T) {
 	assert.Error(t, err)
 	_, err = load(map[string]any{"mode": "add", "accounts": "friends"})
 	assert.Error(t, err)
+
+	// A trial is read with the section, and a step that is none refuses it.
+	on, err := load(map[string]any{"mode": "add", "trial": map[string]any{"accounts": []any{11, 12}, "shape": []any{"-source", "image"}}})
+	require.NoError(t, err)
+	assert.Equal(t, DiscoverSearchTrial{Accounts: []int64{11, 12}, Shape: []string{"-source", "image"}}, on.Trial)
+	_, err = load(map[string]any{"mode": "add", "trial": map[string]any{"accounts": []any{11}, "shape": []any{"source"}}})
+	assert.ErrorContains(t, err, "trial.shape")
 }
 
 // The settings follow the config file while the manager runs, as the chart
@@ -90,6 +97,18 @@ func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
 	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"everyone\"\n")
 	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, s.current())
 
+	// A trial is written into the file by hand, and is met as any other
+	// change is; one whose steps do not read keeps the last.
+	trial := DiscoverSearchTrial{Accounts: []int64{11}, Shape: []string{"-source", "+librarySectionID=0", "image"}}
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"everyone\"\n    trial:\n      accounts: [11]\n      shape:\n        - \"-source\"\n        - \"+librarySectionID=0\"\n        - image\n")
+	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone, Trial: trial}, s.current())
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"everyone\"\n    trial:\n      accounts: [11]\n      shape: [\"-source\", \"imagine\"]\n")
+	assert.Equal(t, trial, s.current().Trial, "a step that is none keeps the last trial")
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"everyone\"\n    trial:\n      accounts: [11]\n      shape: [\"-slug\"]\n")
+	assert.Equal(t, DiscoverSearchTrial{Accounts: []int64{11}, Shape: []string{"-slug"}}, s.current().Trial, "a round of the trial is an edit of the file")
+	write("plex:\n  discoverSearch:\n    mode: \"add\"\n    accounts: \"everyone\"\n")
+	assert.Equal(t, DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, s.current(), "and its end the section as the chart writes it")
+
 	write("plex:\n  discoverSearch:\n    mode: \"sideways\"\n")
 	assert.Equal(t, discoverSearchAdd, s.current().Mode, "a mode that is none keeps the last settings")
 	write("plex: [not, a, map\n")
@@ -112,6 +131,8 @@ func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
 // plex.tv lists gains them under everyone alone. The Live TV guide's rows
 // go with add.
 func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
+	trialShape, err := plexsearch.ParseShape([]string{"-source", "image"})
+	require.NoError(t, err)
 	for _, tc := range []struct {
 		name    string
 		cfg     DiscoverSearchConfig
@@ -124,6 +145,12 @@ func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
 		{"add for everyone", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Add: true, Everyone: true, Guide: true}},
 		{"add, kept away from Plex's services", DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchEveryone}, true, plexsearch.Rule{Everyone: true}},
 		{"observe for everyone", DiscoverSearchConfig{Mode: discoverSearchObserve, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Everyone: true}},
+		{
+			"add, with a trial",
+			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged, Trial: DiscoverSearchTrial{Accounts: []int64{11}, Shape: []string{"-source", "image"}}},
+			false,
+			plexsearch.Rule{Add: true, Guide: true, Trial: plexsearch.Trial{Accounts: []int64{11}, Shape: trialShape}},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, tc.cfg.rule(tc.blocked))
