@@ -1,0 +1,48 @@
+{
+ "MediaContainer": {
+  "librarySectionID": "home",
+  "librarySectionTitle": "Discover",
+  "offset": 0,
+  "totalSize": 2,
+  "identifier": "tv.plex.provider.discover",
+  "size": 2,
+  "Metadata": [
+   {
+    "art": "https://image.example/1e1e1e1e1e1e1e1e1e1e1e1e/art.jpg?w=1920&h=1080",
+    "guid": "plex://season/2d2d2d2d2d2d2d2d2d2d2d2d",
+    "key": "/library/metadata/2d2d2d2d2d2d2d2d2d2d2d2d/children",
+    "ratingKey": "2d2d2d2d2d2d2d2d2d2d2d2d",
+    "parentRatingKey": "1e1e1e1e1e1e1e1e1e1e1e1e",
+    "parentGuid": "plex://show/1e1e1e1e1e1e1e1e1e1e1e1e",
+    "parentKey": "/library/metadata/1e1e1e1e1e1e1e1e1e1e1e1e",
+    "parentTitle": "A Show Of The Clouds",
+    "title": "Season 1",
+    "type": "season",
+    "index": 1,
+    "leafCount": 2,
+    "contentRating": "TV-G",
+    "thumb": "https://image.example/2d2d2d2d2d2d2d2d2d2d2d2d/poster.jpg?w=300&h=450",
+    "userState": false,
+    "source": "provider://tv.plex.provider.discover"
+   },
+   {
+    "art": "https://image.example/1e1e1e1e1e1e1e1e1e1e1e1e/art.jpg?w=1920&h=1080",
+    "guid": "plex://season/4b4b4b4b4b4b4b4b4b4b4b4b",
+    "key": "/library/metadata/4b4b4b4b4b4b4b4b4b4b4b4b/children",
+    "ratingKey": "4b4b4b4b4b4b4b4b4b4b4b4b",
+    "parentRatingKey": "1e1e1e1e1e1e1e1e1e1e1e1e",
+    "parentGuid": "plex://show/1e1e1e1e1e1e1e1e1e1e1e1e",
+    "parentKey": "/library/metadata/1e1e1e1e1e1e1e1e1e1e1e1e",
+    "parentTitle": "A Show Of The Clouds",
+    "title": "Season 2",
+    "type": "season",
+    "index": 2,
+    "leafCount": 2,
+    "contentRating": "TV-G",
+    "thumb": "https://image.example/4b4b4b4b4b4b4b4b4b4b4b4b/poster.jpg?w=300&h=450",
+    "userState": false,
+    "source": "provider://tv.plex.provider.discover"
+   }
+  ]
+ }
+}

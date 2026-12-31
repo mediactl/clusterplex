@@ -1,0 +1,56 @@
+{
+ "MediaContainer": {
+  "librarySectionID": "home",
+  "librarySectionTitle": "Discover",
+  "offset": 0,
+  "totalSize": 2,
+  "identifier": "tv.plex.provider.discover",
+  "size": 2,
+  "Metadata": [
+   {
+    "guid": "plex://episode/5a5a5a5a5a5a5a5a5a5a5a5a",
+    "key": "/library/metadata/5a5a5a5a5a5a5a5a5a5a5a5a",
+    "ratingKey": "5a5a5a5a5a5a5a5a5a5a5a5a",
+    "parentRatingKey": "2d2d2d2d2d2d2d2d2d2d2d2d",
+    "grandparentRatingKey": "1e1e1e1e1e1e1e1e1e1e1e1e",
+    "grandparentTitle": "A Show Of The Clouds",
+    "parentTitle": "Season 1",
+    "title": "Episode 1",
+    "type": "episode",
+    "index": 1,
+    "parentIndex": 1,
+    "contentRating": "TV-G",
+    "summary": "What happens & more.",
+    "thumb": "https://image.example/5a5a5a5a5a5a5a5a5a5a5a5a/still.jpg?w=400&h=225",
+    "duration": 1500000,
+    "originallyAvailableAt": "2021-02-01",
+    "userState": {
+     "viewCount": 1
+    },
+    "viewCount": 1
+   },
+   {
+    "guid": "plex://episode/6b6b6b6b6b6b6b6b6b6b6b6b",
+    "key": "/library/metadata/6b6b6b6b6b6b6b6b6b6b6b6b",
+    "ratingKey": "6b6b6b6b6b6b6b6b6b6b6b6b",
+    "parentRatingKey": "2d2d2d2d2d2d2d2d2d2d2d2d",
+    "grandparentRatingKey": "1e1e1e1e1e1e1e1e1e1e1e1e",
+    "grandparentTitle": "A Show Of The Clouds",
+    "parentTitle": "Season 1",
+    "title": "Episode 2",
+    "type": "episode",
+    "index": 2,
+    "parentIndex": 1,
+    "contentRating": "TV-G",
+    "summary": "What happens & more.",
+    "thumb": "https://image.example/6b6b6b6b6b6b6b6b6b6b6b6b/still.jpg?w=400&h=225",
+    "duration": 1500000,
+    "originallyAvailableAt": "2021-02-02",
+    "userState": {
+     "viewCount": 1
+    },
+    "viewCount": 1
+   }
+  ]
+ }
+}

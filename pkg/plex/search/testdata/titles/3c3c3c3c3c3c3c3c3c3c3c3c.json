@@ -1,0 +1,139 @@
+{
+ "MediaContainer": {
+  "librarySectionID": "home",
+  "librarySectionTitle": "Discover",
+  "offset": 0,
+  "totalSize": 1,
+  "identifier": "tv.plex.provider.discover",
+  "size": 1,
+  "Metadata": [
+   {
+    "art": "https://image.example/3c3c3c3c3c3c3c3c3c3c3c3c/art.jpg?w=1920&h=1080",
+    "guid": "plex://movie/3c3c3c3c3c3c3c3c3c3c3c3c",
+    "key": "/library/metadata/3c3c3c3c3c3c3c3c3c3c3c3c",
+    "ratingKey": "3c3c3c3c3c3c3c3c3c3c3c3c",
+    "slug": "a-lesser-known-film",
+    "studio": "A Studio",
+    "summary": "What it is about & more.",
+    "tagline": "A line.",
+    "thumb": "https://image.example/3c3c3c3c3c3c3c3c3c3c3c3c/poster.jpg?w=300&h=450",
+    "title": "A Lesser Known Film",
+    "type": "movie",
+    "addedAt": 1700000000,
+    "originallyAvailableAt": "2021-02-03",
+    "publicPagesURL": "https://watch.plex.tv/movie/a-lesser-known-film",
+    "year": 2021,
+    "userState": {
+     "watchlistedAt": 1700000002,
+     "viewCount": 2
+    },
+    "Image": [
+     {
+      "alt": "A Lesser Known Film",
+      "type": "background",
+      "url": "https://image.example/3c3c3c3c3c3c3c3c3c3c3c3c/art.jpg?w=1920&h=1080"
+     },
+     {
+      "alt": "A Lesser Known Film",
+      "type": "coverPoster",
+      "url": "https://image.example/3c3c3c3c3c3c3c3c3c3c3c3c/poster.jpg?w=300&h=450"
+     }
+    ],
+    "Genre": [
+     {
+      "context": "/library/metadata/3c3c3c3c3c3c3c3c3c3c3c3c",
+      "filter": "genre=5d77",
+      "id": "5d77",
+      "key": "/library/categories/drama",
+      "ratingKey": "drama",
+      "slug": "drama",
+      "tag": "Drama",
+      "type": "genre"
+     }
+    ],
+    "Guid": [
+     {
+      "id": "imdb://tt0000001"
+     },
+     {
+      "id": "tmdb://1"
+     }
+    ],
+    "Country": [
+     {
+      "tag": "A Country"
+     }
+    ],
+    "Role": [
+     {
+      "id": "5d7700000000000000000001",
+      "key": "/library/people/5d7700000000000000000001/metadata",
+      "role": "A part",
+      "slug": "someone-1",
+      "tag": "Someone 1",
+      "thumb": "https://metadata-static.plex.tv/people/1.jpg?w=1&h=2",
+      "type": "person",
+      "order": 1
+     },
+     {
+      "id": "5d7700000000000000000002",
+      "key": "/library/people/5d7700000000000000000002/metadata",
+      "role": "A part",
+      "slug": "someone-2",
+      "tag": "Someone 2",
+      "thumb": "https://metadata-static.plex.tv/people/2.jpg?w=1&h=2",
+      "type": "person",
+      "order": 2
+     }
+    ],
+    "Director": [
+     {
+      "id": "5d7700000000000000000003",
+      "key": "/library/people/5d7700000000000000000003/metadata",
+      "role": "A part",
+      "slug": "someone-3",
+      "tag": "Someone 3",
+      "thumb": "https://metadata-static.plex.tv/people/3.jpg?w=1&h=2",
+      "type": "person",
+      "order": 3
+     }
+    ],
+    "Writer": [
+     {
+      "id": "5d7700000000000000000004",
+      "key": "/library/people/5d7700000000000000000004/metadata",
+      "role": "A part",
+      "slug": "someone-4",
+      "tag": "Someone 4",
+      "thumb": "https://metadata-static.plex.tv/people/4.jpg?w=1&h=2",
+      "type": "person",
+      "order": 4
+     }
+    ],
+    "Producer": [
+     {
+      "id": "5d7700000000000000000005",
+      "key": "/library/people/5d7700000000000000000005/metadata",
+      "role": "A part",
+      "slug": "someone-5",
+      "tag": "Someone 5",
+      "thumb": "https://metadata-static.plex.tv/people/5.jpg?w=1&h=2",
+      "type": "person",
+      "order": 5
+     }
+    ],
+    "Studio": [
+     {
+      "key": "/library/studios/a",
+      "slug": "a-studio",
+      "tag": "A Studio"
+     }
+    ],
+    "viewCount": 2,
+    "viewOffset": 1234,
+    "lastViewedAt": 1700000001,
+    "userRating": 8.0
+   }
+  ]
+ }
+}

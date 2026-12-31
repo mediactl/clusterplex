@@ -81,6 +81,11 @@ type DiscoverSearchTrial struct {
 	// from its thumb and art, "genre" has each Genre name its tag alone.
 	// With none the rows are as the cloud wrote them.
 	Shape []string `mapstructure:"shape"`
+	// Page is the steps the metadata of a title's page goes through, in
+	// the same words, and "@field=value" sets a field of the page's
+	// container: an account on trial is answered the page of a cloud
+	// title, which Plex has none of (pkg/plex/search, title.go).
+	Page []string `mapstructure:"page"`
 }
 
 func loadDiscoverSearch(v *viper.Viper) (DiscoverSearchConfig, error) {
@@ -104,6 +109,9 @@ func loadDiscoverSearch(v *viper.Viper) (DiscoverSearchConfig, error) {
 	}
 	if _, err := plexsearch.ParseShape(ds.Trial.Shape); err != nil {
 		return ds, fmt.Errorf("%s.trial.shape: %w", discoverSearchKey, err)
+	}
+	if _, err := plexsearch.ParseShape(ds.Trial.Page); err != nil {
+		return ds, fmt.Errorf("%s.trial.page: %w", discoverSearchKey, err)
 	}
 	return ds, nil
 }
@@ -141,6 +149,7 @@ type searchFileMark struct {
 func (c DiscoverSearchConfig) rule(blocked bool) plexsearch.Rule {
 	// The steps read: loadDiscoverSearch refuses a section whose do not.
 	shape, _ := plexsearch.ParseShape(c.Trial.Shape)
+	page, _ := plexsearch.ParseShape(c.Trial.Page)
 	return plexsearch.Rule{
 		Add:      c.Mode == discoverSearchAdd && !blocked,
 		Everyone: c.Accounts == discoverSearchEveryone,
@@ -148,7 +157,7 @@ func (c DiscoverSearchConfig) rule(blocked bool) plexsearch.Rule {
 		// services, but a deployment kept away from them observes, as it
 		// says at its start.
 		Guide: c.Mode == discoverSearchAdd && !blocked,
-		Trial: plexsearch.Trial{Accounts: c.Trial.Accounts, Shape: shape},
+		Trial: plexsearch.Trial{Accounts: c.Trial.Accounts, Shape: shape, Page: page},
 	}
 }
 
@@ -186,7 +195,7 @@ func (s *searchSettings) current() DiscoverSearchConfig {
 	s.bad = false
 	if !reflect.DeepEqual(next, s.cur) {
 		s.log.Info(discoverSearchKey+" changed", "mode", next.Mode, "accounts", next.Accounts,
-			"trialAccounts", len(next.Trial.Accounts), "trialShape", next.Trial.Shape)
+			"trialAccounts", len(next.Trial.Accounts), "trialShape", next.Trial.Shape, "trialPage", next.Trial.Page)
 		s.cur = next
 	}
 	return s.cur

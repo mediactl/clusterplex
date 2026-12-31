@@ -70,6 +70,11 @@ func TestDiscoverSearchIsOffAndForManagedAccountsUnlessSet(t *testing.T) {
 	assert.Equal(t, DiscoverSearchTrial{Accounts: []int64{11, 12}, Shape: []string{"-source", "image"}}, on.Trial)
 	_, err = load(map[string]any{"mode": "add", "trial": map[string]any{"accounts": []any{11}, "shape": []any{"source"}}})
 	assert.ErrorContains(t, err, "trial.shape")
+	on, err = load(map[string]any{"mode": "add", "trial": map[string]any{"accounts": []any{11}, "page": []any{"-slug", "@librarySectionID=0"}}})
+	require.NoError(t, err)
+	assert.Equal(t, DiscoverSearchTrial{Accounts: []int64{11}, Page: []string{"-slug", "@librarySectionID=0"}}, on.Trial)
+	_, err = load(map[string]any{"mode": "add", "trial": map[string]any{"accounts": []any{11}, "page": []any{"@librarySectionID"}}})
+	assert.ErrorContains(t, err, "trial.page")
 }
 
 // The settings follow the config file while the manager runs, as the chart
@@ -133,6 +138,8 @@ func TestTheSearchSettingsFollowTheConfigFile(t *testing.T) {
 func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
 	trialShape, err := plexsearch.ParseShape([]string{"-source", "image"})
 	require.NoError(t, err)
+	trialPage, err := plexsearch.ParseShape([]string{"-slug", "@librarySectionID=0"})
+	require.NoError(t, err)
 	for _, tc := range []struct {
 		name    string
 		cfg     DiscoverSearchConfig
@@ -147,9 +154,9 @@ func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
 		{"observe for everyone", DiscoverSearchConfig{Mode: discoverSearchObserve, Accounts: discoverSearchEveryone}, false, plexsearch.Rule{Everyone: true}},
 		{
 			"add, with a trial",
-			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged, Trial: DiscoverSearchTrial{Accounts: []int64{11}, Shape: []string{"-source", "image"}}},
+			DiscoverSearchConfig{Mode: discoverSearchAdd, Accounts: discoverSearchManaged, Trial: DiscoverSearchTrial{Accounts: []int64{11}, Shape: []string{"-source", "image"}, Page: []string{"-slug", "@librarySectionID=0"}}},
 			false,
-			plexsearch.Rule{Add: true, Guide: true, Trial: plexsearch.Trial{Accounts: []int64{11}, Shape: trialShape}},
+			plexsearch.Rule{Add: true, Guide: true, Trial: plexsearch.Trial{Accounts: []int64{11}, Shape: trialShape, Page: trialPage}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

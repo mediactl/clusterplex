@@ -274,7 +274,10 @@ type Search struct {
 	downUntil time.Time
 	// ratings are the content ratings read of the cloud's titles, by id.
 	ratings map[string]rated
-	now     func() time.Time
+	// pages are what the cloud said of its titles, by id: a page, and
+	// under "{id}/children" what the title holds (title.go).
+	pages map[string]kept
+	now   func() time.Time
 }
 
 // title is one of the cloud's, as it wrote it: its guid, its kind (movie
@@ -332,7 +335,7 @@ func New(c Config) (*Search, error) {
 			IdleConnTimeout:     time.Minute,
 		}}
 	}
-	return &Search{cfg: c, cache: map[string]cached{}, ratings: map[string]rated{}, now: time.Now}, nil
+	return &Search{cfg: c, cache: map[string]cached{}, ratings: map[string]rated{}, pages: map[string]kept{}, now: time.Now}, nil
 }
 
 // Divert is the proxy's Divert for a search. It claims a search of the
@@ -342,7 +345,18 @@ func New(c Config) (*Search, error) {
 // (guide.go); any other request, and any search it has a doubt about
 // before asking Plex, goes on to Plex as it came.
 func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response, bool) {
-	if req.Method != http.MethodGet || (req.URL.Path != libraryPath && req.URL.Path != hubsPath) {
+	if req.URL.Path != libraryPath && req.URL.Path != hubsPath {
+		// A request that names a title of the cloud's is one an app made
+		// of a row the search added: answered or watched while the search
+		// adds titles, and Plex's alone otherwise.
+		if id, what := asksTitle(req); what != "" && s.cfg.Rule != nil {
+			if rule := s.cfg.Rule(); rule.Add {
+				return s.title(ctx, req, rule, id, what)
+			}
+		}
+		return nil, false
+	}
+	if req.Method != http.MethodGet {
 		return nil, false
 	}
 	q := req.URL.Query()

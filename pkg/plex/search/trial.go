@@ -16,6 +16,14 @@ package search
 // each reshaped by the steps it lists. It follows the config file like the
 // rest of the rule, so a round of the trial is an edit of the file and one
 // search, with no restart.
+//
+// A row without its source drew (the owner's phone, 2026-12-30: the cloud's
+// titles showed among the library's), and the app then asked the server for
+// the title's page, which Plex has none of. So an account on trial is also
+// answered the page of a cloud title (title.go), and what the app needs of
+// that page is found out the same way: Page lists the steps its metadata
+// goes through, and a step that begins with "@" sets a field of the answer's
+// container.
 
 import (
 	"encoding/json"
@@ -35,6 +43,9 @@ type Trial struct {
 	Accounts []int64
 	// Shape is the steps a title's row goes through, in order.
 	Shape []Step
+	// Page is the steps the metadata of a title's page goes through, and
+	// its container the steps that begin with "@".
+	Page []Step
 }
 
 // takes reports whether account is on trial.
@@ -63,12 +74,16 @@ const (
 	// stepGenre has each Genre name its tag alone, as Plex's rows do: the
 	// cloud's carry a key, a filter and more.
 	stepGenre = "genre"
+	// stepContainer sets a field of a page's container ("@field=value"); a
+	// row has none, and the step does nothing to one.
+	stepContainer = "container"
 )
 
 // ParseShape reads the steps of a trial as the config file lists them:
 // "-field" drops a field of the row's metadata; "+field=value" sets one, to
 // value read as JSON when it is JSON (a number, true, an object) and as text
-// otherwise; "image" and "genre" are the named reshapings.
+// otherwise; "@field=value" sets a field of a page's container the same
+// way; "image" and "genre" are the named reshapings.
 func ParseShape(steps []string) ([]Step, error) {
 	var shape []Step
 	for _, s := range steps {
@@ -78,10 +93,10 @@ func ParseShape(steps []string) ([]Step, error) {
 			shape = append(shape, Step{do: s})
 		case strings.HasPrefix(s, "-") && len(s) > 1 && !strings.ContainsAny(s[1:], "=+- "):
 			shape = append(shape, Step{do: stepDrop, field: s[1:]})
-		case strings.HasPrefix(s, "+"):
+		case strings.HasPrefix(s, "+"), strings.HasPrefix(s, "@"):
 			field, value, ok := strings.Cut(s[1:], "=")
-			if !ok || field == "" || strings.ContainsAny(field, "+- ") {
-				return nil, fmt.Errorf("step %q is not +field=value", s)
+			if !ok || field == "" || strings.ContainsAny(field, "+-@ ") {
+				return nil, fmt.Errorf("step %q is not %sfield=value", s, s[:1])
 			}
 			raw := json.RawMessage(value)
 			if !json.Valid(raw) {
@@ -90,9 +105,13 @@ func ParseShape(steps []string) ([]Step, error) {
 					return nil, fmt.Errorf("step %q: %w", s, err)
 				}
 			}
-			shape = append(shape, Step{do: stepSet, field: field, value: raw})
+			do := stepSet
+			if s[0] == '@' {
+				do = stepContainer
+			}
+			shape = append(shape, Step{do: do, field: field, value: raw})
 		default:
-			return nil, fmt.Errorf("step %q is not -field, +field=value, image or genre", s)
+			return nil, fmt.Errorf("step %q is not -field, +field=value, @field=value, image or genre", s)
 		}
 	}
 	return shape, nil
@@ -106,6 +125,23 @@ func reshaped(row json.RawMessage, shape []Step) json.RawMessage {
 	if json.Unmarshal(row, &whole) != nil || json.Unmarshal(whole["Metadata"], &md) != nil {
 		return nil
 	}
+	if !apply(md, shape) {
+		return nil
+	}
+	var err error
+	if whole["Metadata"], err = marshal(md); err != nil {
+		return nil
+	}
+	out, err := marshal(whole)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// apply puts md, the metadata of a row or of a page, through shape; false
+// when a step could not be written.
+func apply(md map[string]json.RawMessage, shape []Step) bool {
 	for _, step := range shape {
 		switch step.do {
 		case stepDrop:
@@ -127,7 +163,7 @@ func reshaped(row json.RawMessage, shape []Step) json.RawMessage {
 			}
 			raw, err := marshal(images)
 			if err != nil {
-				return nil
+				return false
 			}
 			md["Image"] = raw
 		case stepGenre:
@@ -139,18 +175,20 @@ func reshaped(row json.RawMessage, shape []Step) json.RawMessage {
 			}
 			raw, err := marshal(genres)
 			if err != nil {
-				return nil
+				return false
 			}
 			md["Genre"] = raw
 		}
 	}
-	var err error
-	if whole["Metadata"], err = marshal(md); err != nil {
-		return nil
+	return true
+}
+
+// contained sets, in a page's container mc, the fields shape's "@" steps
+// name.
+func contained(mc map[string]json.RawMessage, shape []Step) {
+	for _, step := range shape {
+		if step.do == stepContainer {
+			mc[step.field] = step.value
+		}
 	}
-	out, err := marshal(whole)
-	if err != nil {
-		return nil
-	}
-	return out
 }

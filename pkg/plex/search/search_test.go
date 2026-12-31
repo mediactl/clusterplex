@@ -217,6 +217,12 @@ type cloudStub struct {
 	pageStatus int
 	pageBody   []byte
 	dumps      []string
+	// accountOnly are the ids whose page, and the ids whose list of what
+	// they hold ("{id}/children"), the cloud gives an account alone: asked
+	// with the owner's token, and refused with none. pageTokens are the
+	// tokens the pages and lists were asked with, in order.
+	accountOnly []string
+	pageTokens  []string
 }
 
 func (c *cloudStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -226,12 +232,21 @@ func (c *cloudStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.dumps = append(c.dumps, string(dump))
 	if id, ok := strings.CutPrefix(r.URL.Path, "/library/metadata/"); ok {
 		c.pages = append(c.pages, id)
-		page, err := os.ReadFile("testdata/titles/" + path.Base(id) + ".json")
+		token := r.Header.Get("X-Plex-Token")
+		c.pageTokens = append(c.pageTokens, token)
+		// What a title holds is testdata/children/{id}.json, in the shape
+		// the cloud answered /library/metadata/{id}/children, every value
+		// made up; so are the titles whose ids repeat two digits.
+		file := "testdata/titles/" + path.Base(id) + ".json"
+		if of, held := strings.CutSuffix(id, "/children"); held {
+			file = "testdata/children/" + path.Base(of) + ".json"
+		}
+		page, err := os.ReadFile(file)
 		switch {
 		case c.pageStatus != 0:
 			w.WriteHeader(c.pageStatus)
 			return
-		case r.URL.RawQuery != "" || r.Header.Get("X-Plex-Token") != "" || strings.Contains(id, ","):
+		case r.URL.RawQuery != "" || strings.Contains(id, ",") || (token != "" && token != ownerToken) || (token == "" && slices.Contains(c.accountOnly, id)):
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		case err != nil:

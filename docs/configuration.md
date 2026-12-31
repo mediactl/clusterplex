@@ -1384,6 +1384,35 @@ last settings and is said once in the log. `result` is `trial` for such a
 search; a search that asks for the titles is as it was, for the account
 on trial as for anyone.
 
+A row without its `source` drew on the owner's phone (2026-12-30), and the
+app then opened it as one of the server's: `GET /library/metadata/{id}`
+(and for a show `/library/metadata/{id}/children`) with the cloud's id, 24
+hex digits where Plex's own are numbers. Plex has no such item and answers
+404, which the app shows as an error. So an account on trial is answered
+those two by the proxy: the cloud's own page of the title, and its own list
+of what the title holds (a show's seasons, a season's episodes), in the
+container Plex gives a library item's page, less what the app asked Plex
+to leave out (`excludeElements`). The cloud is asked with nothing of the
+caller and no token; it gives a page so for the better known titles only
+(12 of 40 on 2026-12-30) and every page and list for an account, so what
+it refuses is asked again with the server's own token, the owner's
+account: Plex then knows that account asked for the title, and what the
+account did with it (`userState`, a view count) is taken out of the
+answer. The account's share holds as it does for a search, by the content
+rating the page gives. What the cloud said of a title is kept ten
+minutes. `trial.page` lists steps for the page's metadata as `shape` does
+for a row, and `@field=value` there sets a field of the page's container.
+Anyone else's request, a title the share does not show and a cloud that
+does not answer leave the request to Plex, whose 404 it is.
+
+Every request that names a cloud title is counted,
+`clusterplex_search_title_requests_total{platform,asked,result}` (`asked`
+is `page`, `children` or `other`; `result` is `served`, or what left it to
+Plex: `observed`, `not_taken`, `withheld`, `unknown`, `cloud_failed`,
+`not_json`), and at debug logged by its method, its path with the ids left
+out and the names of its parameters: what an app asks of such a title to
+play it or to mark it watched is not known, and is read there.
+
 Whether searches are looked at at all (`off` or not) is read at the
 manager's start, since with something to look at the proxy ends TLS. Past
 that the two values follow the config file, read again when it changed

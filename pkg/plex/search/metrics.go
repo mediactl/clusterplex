@@ -12,6 +12,7 @@ type Metrics struct {
 	added    prometheus.Counter
 	withheld *prometheus.CounterVec
 	guided   prometheus.Counter
+	titles   *prometheus.CounterVec
 }
 
 // NewMetrics builds the counters and registers them with reg (nil registers
@@ -35,8 +36,12 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Rows of the server's Live TV guide added to the library's search answers",
 		}),
 	}
+	m.titles = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "clusterplex_search_title_requests_total",
+		Help: "Requests that named a title of Plex's cloud catalogue by its id, as an app makes of a row a search added, by the client's platform, what was asked (page: the title's page; children: what it holds; other: anything else) and what became of it (served: answered from the cloud's; observed, not_taken, withheld, unknown, cloud_failed, not_json: left to Plex)",
+	}, []string{"platform", "asked", "result"})
 	if reg != nil {
-		reg.MustRegister(m.requests, m.added, m.withheld, m.guided)
+		reg.MustRegister(m.requests, m.added, m.withheld, m.guided, m.titles)
 	}
 	return m
 }
@@ -63,4 +68,11 @@ func (m *Metrics) guide(rows int) {
 		return
 	}
 	m.guided.Add(float64(rows))
+}
+
+func (m *Metrics) title(who caller, result string) {
+	if m == nil {
+		return
+	}
+	m.titles.WithLabelValues(plexplatform.Label(who.platform), who.route, result).Inc()
 }

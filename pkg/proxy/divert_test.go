@@ -318,3 +318,45 @@ func TestASearchOfTheLibraryIsOfferedAndTheGuidesIsNot(t *testing.T) {
 	}
 	require.Len(t, seen, 2, "only the two searches are offered")
 }
+
+// A request that names a title of Plex's cloud catalogue is offered, whatever
+// its method and wherever the id is: in the path, or in a parameter as
+// written or encoded. An item of Plex's own, whose id is a number, is not,
+// nor a run of hex digits that is longer or is no id of its own.
+func TestARequestThatNamesACloudTitleIsOffered(t *testing.T) {
+	var seen []string
+	addr := startDiverting(t, func(_ context.Context, r *http.Request) (*http.Response, bool) {
+		seen = append(seen, r.Method+" "+r.URL.RequestURI())
+		return nil, false
+	})
+	const id = "5d7768273c3c2a001fbcb51a"
+	offered := []string{
+		"GET /library/metadata/" + id,
+		"GET /library/metadata/" + id + "?includeExtras=1&excludeElements=Media",
+		"GET /library/metadata/" + id + "/children",
+		"GET /hubs/metadata/" + id + "/related",
+		"GET /:/scrobble?identifier=com.plexapp.plugins.library&key=" + id,
+		"PUT /:/rate?key=" + id + "&rating=10",
+		"GET /video/:/transcode/universal/decision?path=%2Flibrary%2Fmetadata%2F" + id + "&directPlay=1",
+		"POST /playQueues?type=video&uri=server%3A%2F%2Fmach%2Fcom.plexapp.plugins.library%2Flibrary%2Fmetadata%2F" + id + "%2Fchildren",
+	}
+	for _, line := range offered {
+		_, body := roundTrip(t, addr, line+" HTTP/1.1\r\nHost: plex\r\nContent-Length: 0\r\n\r\n")
+		require.Equal(t, "upstream "+line, body, "a request the divert declines goes on to Plex as it came")
+	}
+	require.Equal(t, offered, seen)
+
+	for _, line := range []string{
+		"GET /library/metadata/12345",
+		"GET /library/metadata/12345/children",
+		"GET /:/scrobble?identifier=com.plexapp.plugins.library&key=12345",
+		"GET /library/metadata/" + id + "0123",
+		"GET /library/metadata/12345/thumb/" + id + "abcdef0123456789",
+		"GET /library/parts/1/file.mkv?name=x" + id,
+		"GET /library/metadata/" + strings.ToUpper(id),
+	} {
+		_, body := roundTrip(t, addr, line+" HTTP/1.1\r\nHost: plex\r\nContent-Length: 0\r\n\r\n")
+		require.Equal(t, "upstream "+line, body)
+	}
+	require.Len(t, seen, len(offered), "nothing else is offered")
+}

@@ -39,7 +39,15 @@ var (
 	// older hub search with it (pkg/plex/search: the titles of Plex's
 	// cloud catalogue the library lacks); the guide's own search, under
 	// its provider's path, is not.
-	divertable  = regexp.MustCompile(`^(?:(?:POST|GET) /library/sections/[0-9]+/refresh|GET /tv\.plex\.providers\.epg\.xmltv:[0-9]+/hubs/discover|GET /photo/:/transcode|GET /(?:library|hubs)/search)(?:[ ?])`)
+	divertable = regexp.MustCompile(`^(?:(?:POST|GET) /library/sections/[0-9]+/refresh|GET /tv\.plex\.providers\.epg\.xmltv:[0-9]+/hubs/discover|GET /photo/:/transcode|GET /(?:library|hubs)/search)(?:[ ?])`)
+	// A request that names a title of Plex's cloud catalogue is the fifth:
+	// what an app asks of a row the search added (pkg/plex/search: the
+	// title's page, which Plex has none of). The cloud's ids are 24 hex
+	// digits where Plex's own are numbers, and one is looked for wherever a
+	// request names an item: in its path, or in a parameter's value (a key,
+	// a path or a uri, as written or encoded). Whatever else happens to
+	// hold such a run is offered too, and declined.
+	cloudTitle  = regexp.MustCompile(`^[A-Z]{3,7} /\S*(?:/|%2[Ff]|=)[0-9a-f]{24}(?:[/&? ]|%2[Ff])`)
 	httpStart   = regexp.MustCompile(`^[A-Z]{3,7} /`)
 	requestLine = regexp.MustCompile(`^[A-Z]{3,7} /\S* HTTP/1\.[01]$`)
 )
@@ -97,7 +105,7 @@ func (p *TCP) divert(ctx context.Context, client net.Conn) (src net.Conn, forwar
 		return src, nil, false
 	}
 	p.noteGuideRequest(client, head)
-	if divertable.Match(firstLine(head)) {
+	if line := firstLine(head); divertable.Match(line) || cloudTitle.Match(line) {
 		if req, n, ok := scanRequest(br, head); ok {
 			_ = client.SetReadDeadline(time.Time{})
 			// The divert is told where the request came from and whether
