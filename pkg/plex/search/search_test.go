@@ -68,6 +68,11 @@ const (
 	// asked is what Plex Web 4.163.0 asks the library when its user types
 	// (the capture of 2026-12-29), but the words.
 	asked = "/library/search?query=dune&limit=100&searchTypes=movies%2Cmusic%2Cpeople%2Ctv&includeCollections=1&includeExternalMedia=1"
+
+	// askedByIOS is what Plex for iOS 2026.24.1 (build 2364) asks the
+	// library when its user types (the app's own log of 2026-12-30), but
+	// the words: it asks for no media that is not the library's.
+	askedByIOS = "/library/search?query=dune&searchTypes=availabilityPlatforms%2Ccategories%2Clivetv%2Cmovies%2Cmusic%2CotherVideos%2Cpeople%2Cphotos%2Ctvod%2Ctv&limit=100"
 )
 
 // plexStub answers as Plex does the two requests the divert makes of it.
@@ -522,6 +527,8 @@ func TestASearchThatCannotBeAddedToIsLeftToPlex(t *testing.T) {
 		{name: "no words", uri: "/library/search?query=%20&searchTypes=movies,tv" + member, result: plexsearch.ResultNotTitles},
 		{name: "music and people alone", uri: "/library/search?query=dune&searchTypes=music,people" + member, result: plexsearch.ResultNotTitles},
 		{name: "no types named", uri: "/library/search?query=dune" + member, result: plexsearch.ResultNotTitles},
+		{name: "an app that draws library rows alone", uri: askedByIOS + member, result: plexsearch.ResultLibraryOnly},
+		{name: "external media asked for as 0", uri: "/library/search?query=dune&searchTypes=movies,tv&includeExternalMedia=0" + member, result: plexsearch.ResultLibraryOnly},
 		{name: "a page, in the query", uri: asked + member + "&X-Plex-Container-Start=10&X-Plex-Container-Size=10", result: plexsearch.ResultPaged},
 		{name: "a page, in a header", uri: asked + member, header: map[string]string{"X-Plex-Container-Size": "10"}, result: plexsearch.ResultPaged},
 		{name: "the older search", uri: "/hubs/search?query=dune&limit=10" + member, result: plexsearch.ResultObserved, route: "hubs"},
@@ -640,13 +647,13 @@ func TestTheCloudIsAskedOnceForTheSameWords(t *testing.T) {
 		_, claimed := r.search.Divert(context.Background(), search(uri+"&X-Plex-Token="+memberToken, header))
 		require.True(t, claimed)
 	}
-	const dune = "/library/search?query=dune&searchTypes=movies,tv"
+	const dune = "/library/search?query=dune&searchTypes=movies,tv&includeExternalMedia=1"
 	ask(dune, nil)
-	ask("/library/search?query=DUNE&searchTypes=tv,people,movies", nil)
+	ask("/library/search?query=DUNE&searchTypes=tv,people,movies&includeExternalMedia=1", nil)
 	assert.Equal(t, 1, r.cloud.times())
 	ask(dune, map[string]string{"X-Plex-Language": "de"})
 	assert.Equal(t, 2, r.cloud.times(), "another language is another answer")
-	ask("/library/search?query=dune&searchTypes=movies", nil)
+	ask("/library/search?query=dune&searchTypes=movies&includeExternalMedia=1", nil)
 	assert.Equal(t, 3, r.cloud.times(), "and so are other types")
 	assert.True(t, strings.HasSuffix(r.cloud.asked[2], "&searchTypes=movies"), "the cloud is asked for the types the search asks for: %s", r.cloud.asked[2])
 
@@ -655,9 +662,9 @@ func TestTheCloudIsAskedOnceForTheSameWords(t *testing.T) {
 	assert.Equal(t, 4, r.cloud.times(), "an answer is kept a minute")
 
 	r.cloud.status = http.StatusServiceUnavailable
-	ask("/library/search?query=arrival&searchTypes=movies,tv", nil)
+	ask("/library/search?query=arrival&searchTypes=movies,tv&includeExternalMedia=1", nil)
 	r.cloud.status = 0
-	ask("/library/search?query=arrival&searchTypes=movies,tv", nil)
+	ask("/library/search?query=arrival&searchTypes=movies,tv&includeExternalMedia=1", nil)
 	assert.Equal(t, 6, r.cloud.times(), "a failure is not kept")
 }
 
@@ -673,7 +680,7 @@ func TestACloudThatKeepsFailingIsLeftAloneForAWhile(t *testing.T) {
 	ask := func() {
 		t.Helper()
 		n++
-		uri := "/library/search?searchTypes=movies,tv&query=words" + strings.Repeat("x", n) + "&X-Plex-Token=" + memberToken
+		uri := "/library/search?searchTypes=movies,tv&includeExternalMedia=1&query=words" + strings.Repeat("x", n) + "&X-Plex-Token=" + memberToken
 		_, claimed := r.search.Divert(context.Background(), search(uri, nil))
 		require.True(t, claimed)
 	}
@@ -963,7 +970,7 @@ func TestATitlesRatingIsKept(t *testing.T) {
 	r.search.SetClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
 	ask := func(words string) {
 		t.Helper()
-		resp, claimed := r.search.Divert(context.Background(), search("/library/search?query="+words+"&searchTypes=movies,tv", map[string]string{"X-Plex-Token": kidToken}))
+		resp, claimed := r.search.Divert(context.Background(), search("/library/search?query="+words+"&searchTypes=movies,tv&includeExternalMedia=1", map[string]string{"X-Plex-Token": kidToken}))
 		require.True(t, claimed)
 		a, _ := read(t, resp)
 		require.Equal(t, []string{bluey, blueyMinis}, guids(t, a))

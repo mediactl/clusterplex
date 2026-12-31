@@ -40,6 +40,19 @@
 // limit each title's rating is read there and kept, and a title whose
 // rating the share does not allow, or whose rating was not given, is not
 // added.
+//
+// The titles are added for a search that asks for media that is not the
+// library's (includeExternalMedia=1) and for no other. Plex Web asks so,
+// and draws a row by its source. Plex for iOS does not (2026.24.1, build
+// 2364: searchTypes and limit alone): it takes every row of the server's
+// answer for an item of the library, and a row of the cloud's, which has
+// no library, no Image and an address for a thumb, made it throw its
+// whole screen away a third of a second after the answer came, where the
+// same search answered by Plex drew (the app's own log, 2026-12-30: after
+// each of the eight answers the divert wrote for a managed member that
+// the app drew, the root's hooks cleaned up and nothing more was logged
+// until the app was started again; after none of the ten Plex wrote). An
+// app that does not ask is left to Plex.
 package search
 
 import (
@@ -73,6 +86,9 @@ const (
 	// hubsPath is the older search some apps may still ask, only counted.
 	libraryPath = "/library/search"
 	hubsPath    = "/hubs/search"
+	// externalMedia is the parameter a search sets to 1 when its app also
+	// draws rows that are not the library's.
+	externalMedia = "includeExternalMedia"
 
 	// cloudLimit is how many titles the cloud is asked for, and so the most
 	// one search gains.
@@ -141,6 +157,11 @@ const (
 	ResultNotTitles = "not_titles"
 	// ResultPaged: the search asks for a page of the answer.
 	ResultPaged = "paged"
+	// ResultLibraryOnly: the search does not ask for media that is not
+	// the library's (includeExternalMedia), so its app is not one to be
+	// given a row that is not a library item: Plex for iOS is thrown by
+	// one.
+	ResultLibraryOnly = "library_only"
 	// ResultNotJSON: the search asks for XML, which the cloud does not
 	// write its titles in.
 	ResultNotJSON = "not_json"
@@ -330,6 +351,9 @@ func (s *Search) Divert(ctx context.Context, req *http.Request) (*http.Response,
 		return nil, false
 	case !strings.Contains(req.Header.Get("Accept"), "json"):
 		s.done(ctx, who, ResultNotJSON, 0)
+		return nil, false
+	case q.Get(externalMedia) != "1":
+		s.done(ctx, who, ResultLibraryOnly, 0)
 		return nil, false
 	}
 	account, left := s.leftOut(param(req, q, "X-Plex-Token"), rule)

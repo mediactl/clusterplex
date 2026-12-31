@@ -137,7 +137,7 @@ func TestTheSettingsAreTheRuleOfASearch(t *testing.T) {
 // plex.tv's lists knows no one. A deployment kept away from Plex's own
 // services observes in add. No case here reaches the cloud.
 func TestSearchDiverterByMode(t *testing.T) {
-	const search = "/library/search?query=dune&searchTypes=movies,tv"
+	const search = "/library/search?query=dune&searchTypes=movies,tv&includeExternalMedia=1"
 	for _, tc := range []struct {
 		name, mode, token string
 		block             bool

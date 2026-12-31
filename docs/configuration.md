@@ -1281,7 +1281,14 @@ those the caller's library holds (Plex is asked `/library/all?guid=...`
 with the caller's own token, so what is held is what the caller may see),
 and adds the rest after Plex's own results, each exactly as the cloud wrote
 it. A title's `source` names the Discover provider, which every account's
-app has, so the app opens Plex's own page for it. Any doubt leaves the
+app has, so the app opens Plex's own page for it. That holds for an app
+that asks for media that is not the library's (`includeExternalMedia=1`,
+as Plex Web does), and titles are added for such a search alone. Plex for
+iOS (2026.24.1) does not ask so and takes every row of the server's answer
+for a library item: a cloud title in the answer made it throw its whole
+screen away a third of a second after the answer came (its own log,
+2026-12-30, every answer the proxy wrote for a managed member; never one
+Plex wrote). A search that does not ask is left to Plex. Any doubt leaves the
 answer as Plex wrote it: the cloud slow or down, or Plex not saying which
 titles it holds. A search waits for the cloud, so after three failures in
 a row the cloud is taken to be down and searches are answered at once
@@ -1299,7 +1306,8 @@ had no title the library lacks that the account may be shown), `owner`,
 `not_managed` (a friend), `unknown` (plex.tv's lists do not name the token,
 or have not been read), `not_titles` (no words, or neither movies nor
 shows asked for), `paged`, `not_json` (asked in XML, which the cloud does
-not write its titles in), `plex_failed` (the request went on to Plex
+not write its titles in), `library_only` (the search asks for no media
+that is not the library's), `plex_failed` (the request went on to Plex
 untouched), `cloud_failed`, `check_failed`.
 `clusterplex_search_titles_added_total` counts the titles added. Only
 searches the proxy reads are seen: plain HTTP, and TLS the proxy ends with
